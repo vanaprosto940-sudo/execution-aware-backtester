@@ -70,12 +70,13 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=src/exec_backtest --cov-report=term-missing --cov-report=html --cov-fail-under=80 -v"
+addopts = "--cov=exec_backtest --cov-report=term-missing --cov-report=html --cov-fail-under=80 -v"
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.coverage.run]
-source = ["src/exec_backtest"]
+source = ["exec_backtest"]
 omit = ["tests/*"]
+relative_files = true
 
 [tool.coverage.report]
 exclude_lines = [
