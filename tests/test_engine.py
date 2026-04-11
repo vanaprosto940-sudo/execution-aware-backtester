@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from exec_backtest.config import BacktestConfig
-from exec_backtest.engine import ExecutionEngine, Fill, Order, OrderSide
+from exec_backtest.engine import ExecutionEngine, Order, OrderSide
 
 
 @pytest.fixture()
@@ -49,7 +49,9 @@ def default_config() -> BacktestConfig:
 class TestExecutionEngine:
     """Tests for ExecutionEngine."""
 
-    def test_run_produces_results(self, sample_data: pl.DataFrame, default_config: BacktestConfig) -> None:
+    def test_run_produces_results(
+        self, sample_data: pl.DataFrame, default_config: BacktestConfig
+    ) -> None:
         """Engine run should return a dict with expected keys."""
         engine = ExecutionEngine(default_config)
         results = engine.run(sample_data)
@@ -57,13 +59,17 @@ class TestExecutionEngine:
         assert "equity_curve" in results
         assert "metrics" in results
 
-    def test_equity_curve_not_empty(self, sample_data: pl.DataFrame, default_config: BacktestConfig) -> None:
+    def test_equity_curve_not_empty(
+        self, sample_data: pl.DataFrame, default_config: BacktestConfig
+    ) -> None:
         """Equity curve should have entries for each timestep."""
         engine = ExecutionEngine(default_config)
         results = engine.run(sample_data)
         assert len(results["equity_curve"]) > 0
 
-    def test_metrics_structure(self, sample_data: pl.DataFrame, default_config: BacktestConfig) -> None:
+    def test_metrics_structure(
+        self, sample_data: pl.DataFrame, default_config: BacktestConfig
+    ) -> None:
         """Metrics dict should contain required keys."""
         engine = ExecutionEngine(default_config)
         results = engine.run(sample_data)
@@ -77,7 +83,9 @@ class TestExecutionEngine:
         }
         assert required_keys.issubset(set(results["metrics"].keys()))
 
-    def test_nav_positive(self, sample_data: pl.DataFrame, default_config: BacktestConfig) -> None:
+    def test_nav_positive(
+        self, sample_data: pl.DataFrame, default_config: BacktestConfig
+    ) -> None:
         """NAV should remain positive throughout backtest."""
         engine = ExecutionEngine(default_config)
         results = engine.run(sample_data)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -11,11 +11,11 @@ if TYPE_CHECKING:
     from exec_backtest.engine import Fill
 
 __all__ = [
-    "calc_deflated_sharpe",
+    "calc_cost_as_pct_alpha",
     "calc_cvar",
+    "calc_deflated_sharpe",
     "calc_max_drawdown",
     "calc_turnover",
-    "calc_cost_as_pct_alpha",
 ]
 
 
@@ -59,7 +59,9 @@ def calc_deflated_sharpe(
     # Approximate expected maximum of N standard normals
     from scipy.stats import norm
 
-    z_score = norm.ppf(1 - 1 / (n_trials * math.sqrt(math.pi * math.log(max(n_trials, 2)))))
+    z_score = norm.ppf(
+        1 - 1 / (n_trials * math.sqrt(math.pi * math.log(max(n_trials, 2))))
+    )
     deflated = max(sharpe - z_score * sigma / math.sqrt(len(returns)), 0.0)
 
     return float(deflated)

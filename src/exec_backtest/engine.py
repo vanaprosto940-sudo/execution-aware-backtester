@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from typing import Any, Protocol
@@ -13,10 +13,10 @@ import structlog
 from exec_backtest.config import BacktestConfig
 from exec_backtest.impact_models import compute_implementation_shortfall
 from exec_backtest.metrics import (
+    calc_cvar,
     calc_deflated_sharpe,
     calc_max_drawdown,
     calc_turnover,
-    calc_cvar,
 )
 from exec_backtest.portfolio import Portfolio
 from exec_backtest.slippage import calculate_slippage
@@ -160,10 +160,10 @@ class ExecutionEngine:
     @staticmethod
     def _assert_no_lookahead(tick: pl.DataFrame, ts: datetime) -> None:
         """Runtime guard: ensure no data from future timestamps leaks in."""
-        max_ts = tick["timestamp"].max()
-        if max_ts is not None and max_ts > ts:
+        max_ts_val = tick["timestamp"].max()
+        if max_ts_val is not None and max_ts_val > ts:  # type: ignore[operator]
             raise AssertionError(
-                f"Look-ahead bias detected: tick contains ts={max_ts} > current={ts}"
+                f"Look-ahead bias detected: tick contains ts={max_ts_val!s} > current={ts!s}"
             )
 
     def _default_signal(self, data: pl.DataFrame, step: int) -> dict[str, float]:
@@ -176,10 +176,8 @@ class ExecutionEngine:
             sym_data = data.filter(pl.col("symbol") == sym)
             if len(sym_data) < lookback + 1:
                 continue
-            returns = (
-                sym_data["close"].slice(-lookback).pct_change().fill_null(0).sum()
-            )
-            signals[sym] = max(-1.0, min(1.0, returns))
+            returns = sym_data["close"].slice(-lookback).pct_change().fill_null(0).sum()
+            signals[sym] = max(-1.0, min(1.0, float(returns)))
         return signals
 
     def _generate_orders(
@@ -227,7 +225,7 @@ class ExecutionEngine:
                 continue
             mid_price = price_row["close"][0]
             volume = price_row["volume"][0]
-            volatility = price_row["close"].pct_change().std() or 0.02
+            volatility = float(price_row["close"].pct_change().std() or 0.02)  # type: ignore[arg-type]
             spread = mid_price * 0.001  # 10 bps proxy spread
 
             participation = order.quantity / max(volume, 1e-9)

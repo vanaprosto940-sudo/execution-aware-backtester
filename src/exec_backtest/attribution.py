@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 import polars as pl
 
 __all__ = [
-    "decompose_pnl",
     "build_attribution_table",
+    "decompose_pnl",
 ]
 
 
@@ -72,18 +70,14 @@ def build_attribution_table(
     # Add percentage of total
     total = abs(attribution["total_return"])
     if total > 1e-9:
-        df = df.with_columns(
-            (pl.col("value") / total * 100).alias("pct_of_total")
-        )
+        df = df.with_columns((pl.col("value") / total * 100).alias("pct_of_total"))
     else:
         df = df.with_columns(pl.lit(0.0).alias("pct_of_total"))
 
     return df
 
 
-def compute_beta(
-    portfolio_returns: np.ndarray, factor_returns: np.ndarray
-) -> float:
+def compute_beta(portfolio_returns: np.ndarray, factor_returns: np.ndarray) -> float:
     """Estimate portfolio beta via OLS.
 
     Args:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
 from numba import njit
 
 from exec_backtest.config import SlippageConfig
@@ -10,7 +9,7 @@ from exec_backtest.config import SlippageConfig
 __all__ = ["calculate_slippage"]
 
 
-@njit(cache=True)
+@njit(cache=True)  # type: ignore[untyped-decorator]
 def _slippage_core(
     volume: float,
     volatility: float,
@@ -45,8 +44,10 @@ def _slippage_core(
 
     # Non-linear participation penalty
     if participation_rate > vol_multiplier_threshold:
-        excess = (participation_rate - vol_multiplier_threshold) / vol_multiplier_threshold
-        nonlinear_factor = 1.0 + vol_multiplier_factor * (excess ** 2)
+        excess = (
+            participation_rate - vol_multiplier_threshold
+        ) / vol_multiplier_threshold
+        nonlinear_factor = 1.0 + vol_multiplier_factor * (excess**2)
         slippage *= nonlinear_factor
 
     # Spread contribution

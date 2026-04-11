@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import polars as pl
 
-__all__ = ["Portfolio", "CorporateAction", "apply_splits", "apply_dividends"]
+__all__ = ["CorporateAction", "Portfolio", "apply_dividends", "apply_splits"]
 
 
 @dataclass
@@ -105,9 +105,7 @@ class Portfolio:
         # Update average cost
         total_qty = pos.quantity + quantity
         if total_qty > 0:
-            pos.avg_cost = (
-                (pos.quantity * pos.avg_cost + cost) / total_qty
-            )
+            pos.avg_cost = (pos.quantity * pos.avg_cost + cost) / total_qty
         pos.quantity = total_qty
         self.cash -= cost
 
@@ -209,9 +207,7 @@ def apply_dividends(
         Adjusted DataFrame with price drop on ex_date.
     """
     return data.with_columns(
-        pl.when(
-            (pl.col("symbol") == symbol) & (pl.col("timestamp") >= ex_date)
-        )
+        pl.when((pl.col("symbol") == symbol) & (pl.col("timestamp") >= ex_date))
         .then(pl.col("close") - dividend_per_share)
         .otherwise(pl.col("close"))
         .alias("close")

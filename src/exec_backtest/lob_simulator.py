@@ -12,8 +12,8 @@ from numba import njit
 from exec_backtest.config import DataConfig
 
 __all__ = [
-    "generate_hawkes_events",
     "build_lob_from_events",
+    "generate_hawkes_events",
     "generate_synthetic_lob",
 ]
 
@@ -39,7 +39,7 @@ class LOBEvent:
     order_id: int
 
 
-@njit(cache=True)
+@njit(cache=True)  # type: ignore[untyped-decorator]
 def _simulate_hawkes(
     baseline_rate: float,
     excitation: float,
@@ -117,7 +117,7 @@ def generate_hawkes_events(
         horizon=horizon,
         seed=seed,
     )
-    return events
+    return events  # type: ignore[no-any-return]
 
 
 def _match_orders(

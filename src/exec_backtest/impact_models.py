@@ -5,18 +5,23 @@ Uses numba for high-performance trajectory calculation.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 from numba import njit
 
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
 __all__ = [
-    "compute_implementation_shortfall",
     "compute_ac_trajectory",
+    "compute_implementation_shortfall",
     "permanent_impact",
     "temporary_impact",
 ]
 
 
-@njit(cache=True)
+@njit(cache=True)  # type: ignore[untyped-decorator]
 def permanent_impact(cumulative_qty: float, eta: float) -> float:
     """Calculate permanent price impact.
 
@@ -30,7 +35,7 @@ def permanent_impact(cumulative_qty: float, eta: float) -> float:
     return eta * cumulative_qty
 
 
-@njit(cache=True)
+@njit(cache=True)  # type: ignore[untyped-decorator]
 def temporary_impact(trade_qty: float, lambda_: float, gamma: float) -> float:
     """Calculate temporary price impact (slippage-like).
 
@@ -42,10 +47,10 @@ def temporary_impact(trade_qty: float, lambda_: float, gamma: float) -> float:
     Returns:
         Temporary impact cost in bps.
     """
-    return lambda_ * (trade_qty ** gamma) * 1e4  # convert to bps
+    return float(lambda_ * (trade_qty ** gamma) * 1e4)  # convert to bps
 
 
-@njit(cache=True)
+@njit(cache=True)  # type: ignore[untyped-decorator]
 def compute_ac_trajectory(
     total_shares: float,
     n_trades: int,
@@ -54,7 +59,7 @@ def compute_ac_trajectory(
     eta: float,
     lambda_: float,
     gamma: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Compute optimal execution trajectory under Almgren-Chriss.
 
     Uses the closed-form solution for the AC model with both permanent
@@ -145,4 +150,4 @@ def compute_implementation_shortfall(
     if decision_price <= 0:
         decision_price = 1e-9
 
-    return (total_impact / decision_price) * 1e4
+    return float((total_impact / decision_price) * 1e4)

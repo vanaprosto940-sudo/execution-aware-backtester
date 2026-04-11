@@ -58,6 +58,10 @@ warn_redundant_casts = true
 warn_unused_ignores = true
 plugins = ["pydantic.mypy"]
 
+[[tool.mypy.overrides]]
+module = ["numba.*", "scipy.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=src/exec_backtest --cov-report=term-missing --cov-report=html --cov-fail-under=80 -v"
