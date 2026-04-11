@@ -59,9 +59,7 @@ def calc_deflated_sharpe(
     # Approximate expected maximum of N standard normals
     from scipy.stats import norm
 
-    z_score = norm.ppf(
-        1 - 1 / (n_trials * math.sqrt(math.pi * math.log(max(n_trials, 2))))
-    )
+    z_score = norm.ppf(1 - 1 / (n_trials * math.sqrt(math.pi * math.log(max(n_trials, 2)))))
     deflated = max(sharpe - z_score * sigma / math.sqrt(len(returns)), 0.0)
 
     return float(deflated)

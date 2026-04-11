@@ -83,9 +83,7 @@ class TestExecutionEngine:
         }
         assert required_keys.issubset(set(results["metrics"].keys()))
 
-    def test_nav_positive(
-        self, sample_data: pl.DataFrame, default_config: BacktestConfig
-    ) -> None:
+    def test_nav_positive(self, sample_data: pl.DataFrame, default_config: BacktestConfig) -> None:
         """NAV should remain positive throughout backtest."""
         engine = ExecutionEngine(default_config)
         results = engine.run(sample_data)

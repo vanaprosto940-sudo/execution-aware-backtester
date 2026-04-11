@@ -215,9 +215,7 @@ class ExecutionEngine:
             )
         return orders[: self.config.strategy.max_orders_per_step]
 
-    def _execute_orders(
-        self, orders: list[Order], tick: pl.DataFrame, ts: datetime
-    ) -> list[Fill]:
+    def _execute_orders(self, orders: list[Order], tick: pl.DataFrame, ts: datetime) -> list[Fill]:
         fills: list[Fill] = []
         for order in orders:
             price_row = tick.filter(pl.col("symbol") == order.symbol)
@@ -267,9 +265,7 @@ class ExecutionEngine:
             fills.append(fill)
         return fills
 
-    def _update_portfolio(
-        self, fills: list[Fill], tick: pl.DataFrame, ts: datetime
-    ) -> None:
+    def _update_portfolio(self, fills: list[Fill], tick: pl.DataFrame, ts: datetime) -> None:
         for fill in fills:
             if fill.order.side == OrderSide.BUY:
                 self.portfolio.buy(

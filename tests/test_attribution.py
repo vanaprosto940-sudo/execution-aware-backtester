@@ -37,10 +37,7 @@ class TestDecomposePnl:
         )
 
         reconstructed = (
-            result["alpha"]
-            + result["beta_return"]
-            + result["execution_cost"]
-            + result["cash_drag"]
+            result["alpha"] + result["beta_return"] + result["execution_cost"] + result["cash_drag"]
         )
 
         assert reconstructed == pytest.approx(result["total_return"], rel=1e-6)
@@ -97,10 +94,7 @@ class TestDecomposePnl:
         )
 
         reconstructed = (
-            result["alpha"]
-            + result["beta_return"]
-            + result["execution_cost"]
-            + result["cash_drag"]
+            result["alpha"] + result["beta_return"] + result["execution_cost"] + result["cash_drag"]
         )
         assert reconstructed == pytest.approx(result["total_return"], rel=1e-6)
 

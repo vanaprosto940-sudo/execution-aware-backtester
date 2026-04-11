@@ -47,6 +47,10 @@ ignore = ["E501"]
 [tool.ruff.lint.isort]
 known-first-party = ["exec_backtest"]
 
+[tool.black]
+target-version = ["py311"]
+line-length = 100
+
 [tool.mypy]
 python_version = "3.11"
 strict = true

@@ -47,7 +47,7 @@ def temporary_impact(trade_qty: float, lambda_: float, gamma: float) -> float:
     Returns:
         Temporary impact cost in bps.
     """
-    return float(lambda_ * (trade_qty ** gamma) * 1e4)  # convert to bps
+    return float(lambda_ * (trade_qty**gamma) * 1e4)  # convert to bps
 
 
 @njit(cache=True)  # type: ignore[untyped-decorator]

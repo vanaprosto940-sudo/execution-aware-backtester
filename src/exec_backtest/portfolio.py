@@ -98,9 +98,7 @@ class Portfolio:
             if required > self.cash:
                 return  # Reject: insufficient margin
 
-        pos = self.positions.setdefault(
-            symbol, Position(symbol=symbol, quantity=0, avg_cost=0)
-        )
+        pos = self.positions.setdefault(symbol, Position(symbol=symbol, quantity=0, avg_cost=0))
 
         # Update average cost
         total_qty = pos.quantity + quantity
@@ -109,9 +107,7 @@ class Portfolio:
         pos.quantity = total_qty
         self.cash -= cost
 
-        self._trade_log.append(
-            {"symbol": symbol, "side": "BUY", "qty": quantity, "price": price}
-        )
+        self._trade_log.append({"symbol": symbol, "side": "BUY", "qty": quantity, "price": price})
 
     def sell(self, symbol: str, quantity: float, price: float) -> None:
         """Execute a sell order.
@@ -131,13 +127,9 @@ class Portfolio:
         pos.quantity -= quantity
         self.cash += proceeds
 
-        self._trade_log.append(
-            {"symbol": symbol, "side": "SELL", "qty": quantity, "price": price}
-        )
+        self._trade_log.append({"symbol": symbol, "side": "SELL", "qty": quantity, "price": price})
 
-    def apply_corporate_actions(
-        self, actions: list[CorporateAction], tick: pl.DataFrame
-    ) -> None:
+    def apply_corporate_actions(self, actions: list[CorporateAction], tick: pl.DataFrame) -> None:
         """Apply splits and dividends to portfolio.
 
         Args:
@@ -159,9 +151,7 @@ class Portfolio:
                 self.cash += dividend_cash
 
 
-def apply_splits(
-    data: pl.DataFrame, split_symbol: str, split_ratio: float
-) -> pl.DataFrame:
+def apply_splits(data: pl.DataFrame, split_symbol: str, split_ratio: float) -> pl.DataFrame:
     """Adjust historical prices and quantities for a stock split.
 
     All prices before the split are divided by the ratio.

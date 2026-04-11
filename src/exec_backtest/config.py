@@ -43,9 +43,7 @@ class AlmgrenChrissConfig(BaseModel):
         default=1e-4,
         description="Non-linear impact exponent (typically 0.5-1.0).",
     )
-    volatility: float = Field(
-        default=0.02, description="Daily volatility of the asset."
-    )
+    volatility: float = Field(default=0.02, description="Daily volatility of the asset.")
     adv: float = Field(default=1_000_000, description="Average daily volume (shares).")
 
     @field_validator("eta", "lambda_", "gamma", "volatility", "adv")
@@ -63,18 +61,12 @@ class RiskConfig(BaseModel):
     max_position_pct: float = Field(
         default=0.10, le=1.0, gt=0, description="Max position as % of NAV"
     )
-    max_leverage: float = Field(
-        default=1.0, ge=1.0, description="Maximum leverage ratio"
-    )
-    stop_loss_pct: float = Field(
-        default=0.02, ge=0, le=1, description="Per-trade stop loss"
-    )
+    max_leverage: float = Field(default=1.0, ge=1.0, description="Maximum leverage ratio")
+    stop_loss_pct: float = Field(default=0.02, ge=0, le=1, description="Per-trade stop loss")
     margin_requirement: float = Field(
         default=0.5, ge=0, le=1, description="Margin requirement fraction"
     )
-    risk_free_rate: float = Field(
-        default=0.05, ge=0, description="Annual risk-free rate"
-    )
+    risk_free_rate: float = Field(default=0.05, ge=0, description="Annual risk-free rate")
 
     almgren_chriss: AlmgrenChrissConfig = Field(default_factory=AlmgrenChrissConfig)
 
@@ -82,9 +74,7 @@ class RiskConfig(BaseModel):
 class SlippageConfig(BaseModel):
     """Dynamic slippage model parameters."""
 
-    base_slippage_bps: float = Field(
-        default=1.0, ge=0, description="Base slippage in bps"
-    )
+    base_slippage_bps: float = Field(default=1.0, ge=0, description="Base slippage in bps")
     vol_multiplier_threshold: float = Field(
         default=0.05,
         gt=0,
@@ -94,9 +84,7 @@ class SlippageConfig(BaseModel):
     vol_multiplier_factor: float = Field(
         default=3.0, ge=1, description="Multiplier when threshold exceeded"
     )
-    spread_factor: float = Field(
-        default=0.5, ge=0, description="Spread contribution factor"
-    )
+    spread_factor: float = Field(default=0.5, ge=0, description="Spread contribution factor")
 
 
 class StrategyConfig(BaseModel):
