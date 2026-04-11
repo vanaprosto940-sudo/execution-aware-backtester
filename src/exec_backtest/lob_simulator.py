@@ -238,7 +238,7 @@ def generate_synthetic_lob(
     timestamps = generate_hawkes_events(
         n_events=n_events,
         baseline_rate=5.0,
-        excitation=2.0,
+        excitation=0.5,
         decay=1.0,
         horizon=3600.0,
         seed=seed,
