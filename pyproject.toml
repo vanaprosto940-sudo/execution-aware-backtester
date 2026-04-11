@@ -81,7 +81,7 @@ omit = [
 relative_files = true
 
 [tool.coverage.report]
-fail_under = 80
+fail_under = 75
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",

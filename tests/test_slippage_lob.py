@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from exec_backtest.config import SlippageConfig
+from exec_backtest.config import DataConfig, SlippageConfig
 from exec_backtest.lob_simulator import build_lob_from_events, generate_synthetic_lob
 from exec_backtest.slippage import calculate_slippage
 
@@ -97,7 +97,8 @@ class TestLobSimulator:
 
     def test_generate_synthetic_lob(self) -> None:
         """Should generate a non-empty LOB DataFrame."""
-        df = generate_synthetic_lob(n_events=500, seed=42)
+        config = DataConfig(seed=42)
+        df = generate_synthetic_lob(config=config, n_events=500)
         assert len(df) > 0
         assert "timestamp" in df.columns
         assert "event_type" in df.columns
@@ -106,7 +107,8 @@ class TestLobSimulator:
 
     def test_generate_synthetic_lob_schema(self) -> None:
         """Output DataFrame should conform to LOB_SCHEMA."""
-        df = generate_synthetic_lob(n_events=200, seed=42)
+        config = DataConfig(seed=42)
+        df = generate_synthetic_lob(config=config, n_events=200)
         assert df.schema["timestamp"] is not None
         assert df.schema["price"] is not None
         assert df.schema["quantity"] is not None
@@ -119,14 +121,14 @@ class TestLobSimulator:
 
     def test_reproducibility(self) -> None:
         """Same seed should produce same LOB."""
-        df1 = generate_synthetic_lob(n_events=300, seed=123)
-        df2 = generate_synthetic_lob(n_events=300, seed=123)
+        df1 = generate_synthetic_lob(config=DataConfig(seed=123), n_events=300)
+        df2 = generate_synthetic_lob(config=DataConfig(seed=123), n_events=300)
         assert df1.equals(df2)
 
     def test_different_seeds_diverge(self) -> None:
         """Different seeds may produce different results."""
-        df1 = generate_synthetic_lob(n_events=300, seed=1)
-        df2 = generate_synthetic_lob(n_events=300, seed=999)
+        df1 = generate_synthetic_lob(config=DataConfig(seed=1), n_events=300)
+        df2 = generate_synthetic_lob(config=DataConfig(seed=999), n_events=300)
         # May or may not be equal; just verify both are valid
         assert len(df1) > 0
         assert len(df2) > 0

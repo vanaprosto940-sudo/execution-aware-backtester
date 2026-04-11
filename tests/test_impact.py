@@ -184,3 +184,20 @@ class TestImplementationShortfall:
         )
         assert np.isfinite(result)
         assert result >= 0
+
+    def test_compute_ac_trajectory_values(self) -> None:
+        """Trajectory values should be finite and reasonable."""
+        sizes, impact, remaining = compute_ac_trajectory(
+            total_shares=50000,
+            n_trades=20,
+            volatility=0.03,
+            adv=2_000_000,
+            eta=2e-6,
+            lambda_=3e-6,
+            gamma=0.8,
+        )
+        assert all(np.isfinite(s) for s in sizes)
+        assert all(np.isfinite(i) for i in impact)
+        assert all(np.isfinite(r) for r in remaining)
+        assert all(s >= 0 for s in sizes)
+        assert all(r >= 0 for r in remaining)
