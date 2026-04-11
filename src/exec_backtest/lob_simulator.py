@@ -46,6 +46,7 @@ def _simulate_hawkes(
     decay: float,
     horizon: float,
     seed: int,
+    max_events: int = 50_000,
 ) -> np.ndarray:
     """Simulate a univariate Hawkes process using Ogata's thinning method.
 
@@ -55,6 +56,7 @@ def _simulate_hawkes(
         decay: Exponential decay rate (beta).
         horizon: Simulation time horizon.
         seed: Random seed.
+        max_events: Safety limit on number of events.
 
     Returns:
         Sorted array of event timestamps.
@@ -64,7 +66,7 @@ def _simulate_hawkes(
     t = 0.0
     intensity = baseline_rate
 
-    while t < horizon:
+    while t < horizon and len(events) < max_events:
         # Propose next event from Poisson process with upper bound
         proposed = t - np.log(np.random.uniform()) / max(intensity, 1e-9)
         if proposed >= horizon:
@@ -92,7 +94,7 @@ def _simulate_hawkes(
 def generate_hawkes_events(
     n_events: int,
     baseline_rate: float = 5.0,
-    excitation: float = 2.0,
+    excitation: float = 0.5,
     decay: float = 1.0,
     horizon: float = 3600.0,
     seed: int = 42,
