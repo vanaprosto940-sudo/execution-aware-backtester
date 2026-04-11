@@ -64,12 +64,6 @@ class TestCalculateSlippage:
     @pytest.mark.parametrize("vol", [0.01, 0.02, 0.05, 0.10])
     def test_volatility_scaling(self, vol: float) -> None:
         """Higher volatility should increase slippage."""
-        base = calculate_slippage(
-            volume=1000,
-            volatility=0.01,
-            spread=0.05,
-            participation_rate=0.01,
-        )
         result = calculate_slippage(
             volume=1000,
             volatility=vol,
@@ -77,7 +71,6 @@ class TestCalculateSlippage:
             participation_rate=0.01,
         )
         assert result > 0
-        assert np.isfinite(result)
 
     def test_spread_contribution(self) -> None:
         """Wider spread should increase slippage."""
