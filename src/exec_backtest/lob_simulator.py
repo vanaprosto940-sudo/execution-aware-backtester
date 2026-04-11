@@ -249,7 +249,7 @@ def generate_synthetic_lob(
     bids: list[tuple[float, float, int, datetime]] = []
     asks: list[tuple[float, float, int, datetime]] = []
 
-    for i, ts in enumerate(timestamps):
+    for _i, ts in enumerate(timestamps):
         event_time = start_time + timedelta(seconds=float(ts))
         rng_val = np.random.uniform()
 
@@ -283,7 +283,7 @@ def generate_synthetic_lob(
             # Cancel random order
             if np.random.uniform() < 0.5 and bids:
                 idx = np.random.randint(0, len(bids))
-                _, _, cid, cts = bids[idx]
+                _, _, cid, _ = bids[idx]
                 events.append(
                     LOBEvent(
                         timestamp=event_time,
@@ -297,7 +297,7 @@ def generate_synthetic_lob(
                 bids.pop(idx)
             elif asks:
                 idx = np.random.randint(0, len(asks))
-                _, _, cid, cts = asks[idx]
+                _, _, cid, _cts = asks[idx]
                 events.append(
                     LOBEvent(
                         timestamp=event_time,

@@ -77,7 +77,7 @@ def calculate_slippage(
         volume: Trade volume (number of shares/contracts).
         volatility: Realized volatility (e.g., 0.02 for 2% daily).
         spread: Current bid-ask spread in price units.
-        participation_rate: Fraction of total market volume (0–1).
+        participation_rate: Fraction of total market volume (0-1).
         config: Slippage configuration parameters.
 
     Returns:

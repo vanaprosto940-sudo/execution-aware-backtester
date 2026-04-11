@@ -79,7 +79,7 @@ class TestNoLookaheadBias:
 
 
 class TestStaticChecks:
-    """Static analysis–style tests for look-ahead prevention."""
+    """Static analysis-style tests for look-ahead prevention."""
 
     def test_config_seed_reproducibility(self, sequential_data: pl.DataFrame) -> None:
         """Same seed should produce identical results."""

@@ -41,7 +41,7 @@ class AlmgrenChrissConfig(BaseModel):
     )
     gamma: float = Field(
         default=1e-4,
-        description="Non-linear impact exponent (typically 0.5–1.0).",
+        description="Non-linear impact exponent (typically 0.5-1.0).",
     )
     volatility: float = Field(
         default=0.02, description="Daily volatility of the asset."
