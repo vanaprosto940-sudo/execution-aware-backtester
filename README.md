@@ -1,0 +1,226 @@
+# ExecutionAwareBacktester — Institutional-Grade Event-Driven Backtester
+
+> **Author:** Ivan Belous  
+> **License:** MIT  
+> **Python:** 3.11+
+
+---
+
+## Problem
+
+Most backtesters assume frictionless markets: zero slippage, zero market impact, instantaneous fills. This leads to **overstated performance** and strategies that fail in production.
+
+**ExecutionAwareBacktester** closes this gap by modeling:
+- **Permanent & temporary market impact** (Almgren-Chriss model)
+- **Dynamic, regime-dependent slippage** (volume/volatility scaling)
+- **Limit Order Book simulation** (Hawkes process + price-time priority matching)
+- **Corporate actions** (splits, dividends) with proper cash drag adjustment
+- **Performance attribution** (alpha vs beta vs execution cost vs cash drag)
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     Event-Driven Engine                         │
+│                                                                 │
+│   TICK → SIGNAL → ORDER → FILL → UPDATE → (repeat per step)    │
+│                                                                 │
+│   ┌──────────┐  ┌──────────┐  ┌──────────────┐  ┌───────────┐  │
+│   │ Market   │→ │ Signal   │→ │ Order        │→ │ Portfolio │  │
+│   │ Data     │  │ Generator│  │ Generator    │  │ Update    │  │
+│   └──────────┘  └──────────┘  └──────┬───────┘  └───────────┘  │
+│                                      │                          │
+│                   ┌──────────────────┼──────────────────┐       │
+│                   ▼                  ▼                  ▼       │
+│            ┌──────────┐    ┌──────────────┐    ┌────────────┐  │
+│            │ Slippage │    │ Impact Model │    │ LOB Sim    │  │
+│            │ Model    │    │ (Almgren-    │    │ (Hawkes)   │  │
+│            │          │    │  Chriss)     │    │            │  │
+│            └──────────┘    └──────────────┘    └────────────┘  │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Features
+
+| Feature | Description |
+|---|---|
+| **Almgren-Chriss Impact** | Permanent (η) + temporary (λ) impact with non-linear scaling (γ) |
+| **Dynamic Slippage** | Volume/volatility regime-dependent; non-linear above 5% ADV |
+| **LOB Simulator** | Hawkes process for event generation; price-time priority matching |
+| **Portfolio Management** | Cash, positions, margin, corporate actions (splits, dividends) |
+| **Performance Attribution** | Decompose PnL: alpha + beta + execution cost + cash drag |
+| **Institutional Metrics** | Deflated Sharpe, CVaR, Max Drawdown, Turnover, Implementation Shortfall |
+| **Look-Ahead Protection** | Runtime assertions + static checks; all indicators at t-1 |
+| **Reproducibility** | Seed fixation, deterministic execution paths |
+
+---
+
+## Quick Start
+
+### Local Installation
+
+```bash
+git clone https://github.com/ivanbelous/execution-aware-backtester.git
+cd execution-aware-backtester
+pip install -e ".[dev]"
+```
+
+### Run Backtest
+
+```python
+from exec_backtest.config import BacktestConfig
+from exec_backtest.engine import ExecutionEngine
+import polars as pl
+
+# Load or generate data
+df = pl.read_parquet("data/synthetic_ohlcv.parquet")
+
+# Configure
+config = BacktestConfig(
+    data__symbols=["AAPL"],
+    risk__initial_capital=1_000_000,
+    strategy__lookback=20,
+)
+
+# Run
+engine = ExecutionEngine(config)
+results = engine.run(df)
+
+print(results["metrics"])
+```
+
+### Docker
+
+```bash
+# Generate synthetic data
+docker compose -f docker/docker-compose.yml run data-generator
+
+# Run backtest
+docker compose -f docker/docker-compose.yml run backtester
+```
+
+---
+
+## Data
+
+### Synthetic Data Generation
+
+```bash
+python data/generate_synthetic.py --output data/synthetic_ohlcv.parquet --ohlcv --n-bars 5000
+python data/generate_synthetic.py --output data/lob_events.parquet --n-events 50000
+```
+
+### Supported Data Sources
+
+| Source | Status |
+|---|---|
+| Synthetic (Hawkes LOB) | ✅ Implemented |
+| Parquet / CSV | ✅ Implemented |
+| Binance REST API | 🔲 Interface (TODO) |
+| Kraken WebSocket | 🔲 Interface (TODO) |
+
+---
+
+## Validation
+
+### Look-Ahead Bias Prevention
+
+- **Runtime guard:** `AssertionError` if any tick contains data from future timestamps
+- **Static check:** All indicators computed on data up to `t-1` only
+- **Seed fixation:** Reproducible results across runs
+
+```python
+# This raises AssertionError if future data leaks in:
+engine._assert_no_lookahead(tick, current_timestamp)
+```
+
+### Test Coverage
+
+```bash
+pytest tests/ -v --cov=src/exec_backtest --cov-report=html
+# Target: ≥ 80% coverage
+```
+
+| Test Module | Coverage |
+|---|---|
+| `test_impact.py` | AC model monotonicity & boundaries |
+| `test_engine.py` | Event-loop integrity, fill consistency |
+| `test_no_lookahead.py` | Look-ahead bias runtime + static checks |
+| `test_attribution.py` | `sum(components) ≈ total_return` |
+
+---
+
+## Metrics
+
+| Metric | Description |
+|---|---|
+| **Deflated Sharpe** | Sharpe ratio adjusted for multiple testing bias (Bailey-Lopez de Prado) |
+| **CVaR (95%)** | Conditional Value at Risk / Expected Shortfall |
+| **Max Drawdown** | Peak-to-trough decline (as % of NAV) |
+| **Turnover** | `sum(|trade_value|) / (2 × avg_NAV)` |
+| **Implementation Shortfall** | Average slippage + impact cost (bps) |
+| **Cost as % of Alpha** | `total_execution_cost / gross_alpha × 100` |
+
+---
+
+## Limitations
+
+1. **Synthetic Data:** LOB data is generated via Hawkes process. Real market microstructure may differ.
+2. **No Real Latency/Jitter:** Network latency, order queue position, and exchange jitter are not modeled.
+3. **Simplified Funding:** Margin and leverage are modeled at a high level; no repo rates, borrow costs, or hard-to-borrow logic.
+4. **Single-Venue:** No smart order routing, no dark pools, no multi-venue fragmentation.
+5. **No Adaptive Strategies:** Signal generators are static; no online learning or reinforcement learning integration.
+
+---
+
+## Roadmap
+
+- [ ] Real market data adapters (Binance, Kraken REST/WebSocket)
+- [ ] Latency modeling (exchange delay, network jitter)
+- [ ] Multi-venue support with smart order routing
+- [ ] Borrow cost & hard-to-borrow modeling
+- [ ] Online strategy adaptation (RL / Bayesian optimization)
+- [ ] GPU acceleration for LOB simulation (CuPy / Numba CUDA)
+- [ ] Interactive dashboard (Streamlit / Dash)
+
+---
+
+## Project Structure
+
+```
+execution-aware-backtester/
+├── src/exec_backtest/
+│   ├── config.py          # Pydantic configs
+│   ├── engine.py          # Event-driven loop
+│   ├── impact_models.py   # Almgren-Chriss (numba)
+│   ├── slippage.py        # Dynamic slippage
+│   ├── lob_simulator.py   # Hawkes LOB
+│   ├── portfolio.py       # Positions, cash, corporate actions
+│   ├── attribution.py     # PnL decomposition
+│   └── metrics.py         # Deflated Sharpe, CVaR, etc.
+├── tests/
+│   ├── test_impact.py
+│   ├── test_engine.py
+│   ├── test_no_lookahead.py
+│   └── test_attribution.py
+├── data/
+│   └── generate_synthetic.py
+├── docker/
+│   ├── Dockerfile
+│   └── docker-compose.yml
+├── .github/workflows/ci.yml
+├── pyproject.toml
+├── README.md
+└── LICENSE
+```
+
+---
+
+## License
+
+MIT License. See [LICENSE](LICENSE) for details.

@@ -1,0 +1,31 @@
+version: "3.9"
+
+services:
+  backtester:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    volumes:
+      - ../data:/app/data
+      - ../output:/app/output
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: >
+      python -c "
+      from exec_backtest.config import BacktestConfig;
+      from exec_backtest.engine import ExecutionEngine;
+      import polars as pl;
+      cfg = BacktestConfig();
+      engine = ExecutionEngine(cfg);
+      df = pl.read_parquet('data/synthetic_ohlcv.parquet');
+      results = engine.run(df);
+      print(results['metrics']);
+      "
+
+  data-generator:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    volumes:
+      - ../data:/app/data
+    command: python data/generate_synthetic.py --output data/synthetic_ohlcv.parquet --ohlcv --n-bars 5000
