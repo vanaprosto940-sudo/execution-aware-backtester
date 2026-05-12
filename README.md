@@ -65,7 +65,7 @@ Most backtesters assume frictionless markets: zero slippage, zero market impact,
 ### Local Installation
 
 ```bash
-git clone https://github.com/ivanbelous/execution-aware-backtester.git
+git clone https://github.com/vanaprosto940-sudo/execution-aware-backtester.git
 cd execution-aware-backtester
 pip install -e ".[dev]"
 ```
