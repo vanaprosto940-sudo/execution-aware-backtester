@@ -75,9 +75,6 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.coverage.run]
 source_pkgs = ["exec_backtest"]
-omit = [
-    "*/src/exec_backtest/*",
-]
 relative_files = true
 
 [tool.coverage.report]

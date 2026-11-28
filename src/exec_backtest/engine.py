@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from itertools import pairwise
 from typing import Any, Protocol
 
 import polars as pl
@@ -70,7 +71,11 @@ class SignalGenerator(Protocol):
     """Protocol for signal generators."""
 
     def generate(self, data: pl.DataFrame, current_idx: int) -> dict[str, float]:
-        """Return signal dict keyed by symbol with values in [-1, 1]."""
+        """Return signals keyed by symbol with values in [-1, 1].
+
+        Data contains all rows through the current timestamp, in timestamp order.
+        current_idx is the zero-based index among distinct timestamps.
+        """
         ...
 
 
@@ -107,27 +112,34 @@ class ExecutionEngine:
         Args:
             data: Polars DataFrame with columns
                   [timestamp, symbol, open, high, low, close, volume].
+                  Timestamp is the time at which a row becomes available.
+                  Rows with a missing timestamp are skipped.
             signal_gen: Optional signal generator. If None, uses simple momentum.
 
         Returns:
             Dictionary with results: fills, equity_curve, metrics.
         """
         self._validate_schema(data)
-        data = data.sort("timestamp")
-        timestamps = data["timestamp"].unique().sort()
+        data = data.drop_nulls("timestamp")
+        # Break ties by input row order.
+        data = data.sort("timestamp", pl.int_range(0, data.height))
+        tick_starts = data["timestamp"].arg_unique().to_list()
 
-        logger.info("backtest_start", n_rows=len(data), n_steps=len(timestamps))
+        logger.info("backtest_start", n_rows=len(data), n_steps=len(tick_starts))
+        tick_starts.append(data.height)
 
-        for step, ts in enumerate(timestamps):
+        for step, (tick_start, tick_end) in enumerate(pairwise(tick_starts)):
             # 1. TICK
-            tick = data.filter(pl.col("timestamp") == ts)
-            self._assert_no_lookahead(tick, ts)
+            tick = data.slice(tick_start, tick_end - tick_start)
+            ts = tick["timestamp"][0]
+            history = data.slice(0, tick_end)
+            self._assert_no_lookahead(history, ts)
 
             # 2. SIGNAL
             if signal_gen is not None:
-                signals = signal_gen.generate(data, step)
+                signals = signal_gen.generate(history, step)
             else:
-                signals = self._default_signal(data, step)
+                signals = self._default_signal(history, step)
 
             # 3. ORDER
             orders = self._generate_orders(signals, tick, ts)
@@ -158,12 +170,12 @@ class ExecutionEngine:
             raise ValueError(f"Missing required columns: {missing}")
 
     @staticmethod
-    def _assert_no_lookahead(tick: pl.DataFrame, ts: datetime) -> None:
+    def _assert_no_lookahead(history: pl.DataFrame, ts: datetime) -> None:
         """Runtime guard: ensure no data from future timestamps leaks in."""
-        max_ts_val = tick["timestamp"].max()
+        max_ts_val = history["timestamp"].max()
         if max_ts_val is not None and max_ts_val > ts:  # type: ignore[operator]
             raise AssertionError(
-                f"Look-ahead bias detected: tick contains ts={max_ts_val!s} > current={ts!s}"
+                f"Look-ahead bias detected: history contains ts={max_ts_val!s} > current={ts!s}"
             )
 
     def _default_signal(self, data: pl.DataFrame, step: int) -> dict[str, float]:
