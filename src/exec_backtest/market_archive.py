@@ -6,6 +6,7 @@ import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -44,7 +45,19 @@ class Gap(BaseModel):
     reason: str
 
 
-Event = Trade | MarketUpdate | Disconnect | Announcement | Instrument | Gap
+class FundingSettlement(BaseModel):
+    """A known settlement with a funding rate and the corresponding mark price."""
+
+    kind: Literal["funding"] = "funding"
+    source: Literal["bybit", "fixture"]
+    symbol: str
+    settled_at: datetime
+    received_at: datetime
+    rate: Decimal
+    mark: Decimal = Field(gt=0)
+
+
+Event = Trade | MarketUpdate | Disconnect | Announcement | Instrument | Gap | FundingSettlement
 _EVENT: TypeAdapter[Event] = TypeAdapter(Annotated[Event, Field(discriminator="kind")])
 
 
@@ -61,7 +74,11 @@ class RecordedEvent:
 
     def row(self) -> tuple[object, ...]:
         event = self.event
-        symbol = event.symbol if isinstance(event, (Instrument, MarketUpdate, Trade)) else None
+        symbol = (
+            event.symbol
+            if isinstance(event, (Instrument, MarketUpdate, Trade, FundingSettlement))
+            else None
+        )
         exchange_at = event.exchange_at if isinstance(event, (MarketUpdate, Trade)) else None
         if isinstance(event, Announcement):
             exchange_at = event.published_at or event.announcement_at
@@ -69,6 +86,9 @@ class RecordedEvent:
         event_id = event.trade_id if isinstance(event, Trade) else None
         if isinstance(event, Announcement):
             event_id = event.version
+        elif isinstance(event, FundingSettlement):
+            exchange_at = event.settled_at
+            event_id = f"{event.symbol}:{event.settled_at.isoformat()}"
         return (
             self.ordinal,
             SCHEMA_VERSION,

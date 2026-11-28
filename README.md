@@ -146,6 +146,33 @@ Bybit V5 references cover the [public connection](https://bybit-exchange.github.
 [orderbook](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook) and
 [announcements](https://bybit-exchange.github.io/docs/v5/announcement).
 
+## Paper replay and reports
+
+Compare the price/volume control and the version that confirms momentum with trade
+flow. Each run starts with a separate virtual 40 USDT balance. Both commands read the
+same archive and keep its SHA-256 digest in the reports.
+
+```powershell
+.\.venv\Scripts\python.exe -m exec_backtest.paper_replay --directory output/bybit --run-id volume-001 --strategy price_volume --journal output/paper.sqlite --excel output/volume-001.xlsx
+.\.venv\Scripts\python.exe -m exec_backtest.paper_replay --directory output/bybit --run-id flow-001 --strategy price_flow --journal output/paper.sqlite --excel output/flow-001.xlsx
+```
+
+Replay makes a decision at the recorded event ordinal and matches on a later fresh
+book after the configured latency. It applies IOC price limits and taker fees. The
+isolated-margin and maintenance inputs are recorded in each run's settings. Funding
+requires a recorded settlement with its applicable rate and mark price.
+
+A run ID identifies one immutable archive and configuration. Repeat the same command
+to recover an Excel export from an unchanged input. Use a new run ID for an extended
+archive or different settings.
+
+The reference round trip and SQLite → Excel reconciliation run on synthetic data.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest -o addopts= -q tests/test_paper_replay.py::test_spec_scenario_matches_exact_equity_and_replays_identically
+```
+
 ## Validation
 
 ### Look-Ahead Bias Prevention
