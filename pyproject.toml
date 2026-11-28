@@ -70,6 +70,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 addopts = "--cov=exec_backtest --cov-report=term-missing --cov-report=html -v"
 filterwarnings = ["ignore::DeprecationWarning"]
 

@@ -21,7 +21,7 @@ __all__ = [
 ]
 
 
-@njit(cache=True)  # type: ignore[untyped-decorator]
+@njit(cache=True)
 def permanent_impact(cumulative_qty: float, eta: float) -> float:
     """Calculate permanent price impact.
 
@@ -35,7 +35,7 @@ def permanent_impact(cumulative_qty: float, eta: float) -> float:
     return eta * cumulative_qty
 
 
-@njit(cache=True)  # type: ignore[untyped-decorator]
+@njit(cache=True)
 def temporary_impact(trade_qty: float, lambda_: float, gamma: float) -> float:
     """Calculate temporary price impact (slippage-like).
 
@@ -50,7 +50,7 @@ def temporary_impact(trade_qty: float, lambda_: float, gamma: float) -> float:
     return float(lambda_ * (trade_qty**gamma) * 1e4)  # convert to bps
 
 
-@njit(cache=True)  # type: ignore[untyped-decorator]
+@njit(cache=True)
 def compute_ac_trajectory(
     total_shares: float,
     n_trades: int,

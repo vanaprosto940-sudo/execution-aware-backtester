@@ -9,7 +9,7 @@ from exec_backtest.config import SlippageConfig
 __all__ = ["calculate_slippage"]
 
 
-@njit(cache=True)  # type: ignore[untyped-decorator]
+@njit(cache=True)
 def _slippage_core(
     volume: float,
     volatility: float,
