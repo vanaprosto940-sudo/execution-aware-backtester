@@ -126,6 +126,26 @@ python data/generate_synthetic.py --output data/lob_events.parquet --n-events 50
 
 ---
 
+## Bybit paper-trading data capture
+
+Run a 60-second public market capture for the two default USDT perpetuals in PowerShell.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m exec_backtest.market_capture --directory output/bybit --symbols BTCUSDT ETHUSDT --seconds 60 --max-mib 1024
+```
+
+The command records instrument metadata, trades, tickers, L2 updates, and announcement
+versions in arrival order in Parquet. It reports stream counts and interruptions in
+`capture-status.json`. Run it with the same output directory to resume the archive.
+A reconnect or capture restart requires a fresh orderbook snapshot. The capture stops
+when the local queue loses an event or the configured Parquet budget is reached.
+
+Bybit V5 references cover the [public connection](https://bybit-exchange.github.io/docs/v5/ws/connect),
+[orderbook](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook) and
+[announcements](https://bybit-exchange.github.io/docs/v5/announcement).
+
 ## Validation
 
 ### Look-Ahead Bias Prevention
