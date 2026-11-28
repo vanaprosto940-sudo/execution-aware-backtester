@@ -39,7 +39,7 @@ class LOBEvent:
     order_id: int
 
 
-@njit(cache=True)  # type: ignore[untyped-decorator]
+@njit(cache=True)
 def _simulate_hawkes(
     baseline_rate: float,
     excitation: float,
@@ -119,7 +119,7 @@ def generate_hawkes_events(
         horizon=horizon,
         seed=seed,
     )
-    return events  # type: ignore[no-any-return]
+    return events
 
 
 def _match_orders(

@@ -55,7 +55,7 @@ Most backtesters assume frictionless markets: zero slippage, zero market impact,
 | **Portfolio Management** | Cash, positions, margin, corporate actions (splits, dividends) |
 | **Performance Attribution** | Decompose PnL: alpha + beta + execution cost + cash drag |
 | **Institutional Metrics** | Deflated Sharpe, CVaR, Max Drawdown, Turnover, Implementation Shortfall |
-| **Look-Ahead Protection** | Runtime assertions + static checks; all indicators at t-1 |
+| **Look-Ahead Protection** | Strategies receive only market data available at each step |
 | **Reproducibility** | Seed fixation, deterministic execution paths |
 
 ---
@@ -130,14 +130,15 @@ python data/generate_synthetic.py --output data/lob_events.parquet --n-events 50
 
 ### Look-Ahead Bias Prevention
 
-- **Runtime guard:** `AssertionError` if any tick contains data from future timestamps
-- **Static check:** All indicators computed on data up to `t-1` only
-- **Seed fixation:** Reproducible results across runs
+The `timestamp` column marks when each row becomes available. Use the bar's closing time
+for completed OHLCV bars. Rows with a missing timestamp are skipped. The engine processes
+one step per distinct timestamp in ascending order, preserving input order within each step.
 
-```python
-# This raises AssertionError if future data leaks in:
-engine._assert_no_lookahead(tick, current_timestamp)
-```
+At time `t`, both the built-in momentum strategy and a custom `generate(data, current_idx)`
+receive every row with `timestamp <= t`, including all symbols observed at `t`. The engine
+checks this history before generating signals. `current_idx` counts distinct timestamps
+from zero. Orders and fills use the current tick's prices and require a row for the symbol
+at `t`.
 
 ### Test Coverage
 
@@ -150,7 +151,7 @@ pytest tests/ -v --cov=src/exec_backtest --cov-report=html
 |---|---|
 | `test_impact.py` | AC model monotonicity & boundaries |
 | `test_engine.py` | Event-loop integrity, fill consistency |
-| `test_no_lookahead.py` | Look-ahead bias runtime + static checks |
+| `test_no_lookahead.py` | Future-price invariance for built-in and custom signals and fills |
 | `test_attribution.py` | `sum(components) ≈ total_return` |
 
 ---
