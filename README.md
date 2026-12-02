@@ -173,6 +173,24 @@ The reference round trip and SQLite → Excel reconciliation run on synthetic da
 .\.venv\Scripts\python.exe -m pytest -o addopts= -q tests/test_paper_replay.py::test_spec_scenario_matches_exact_equity_and_replays_identically
 ```
 
+## Continuous paper pilot
+
+Use a fresh pilot directory and run the short session from PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe -m exec_backtest.paper_pilot --directory output/pilot --run-id pilot-001 --symbols BTCUSDT ETHUSDT --seconds 60 --excel
+```
+
+Use `--seconds 28800` for an eight-hour session. Run the same command with the same
+directory, run ID, strategy and symbol list to resume the same virtual portfolio.
+The pilot reconstructs the saved checkpoint from Parquet, then processes any later
+committed data. A new capture session records a gap before receiving fresh quotes.
+
+`capture-status.json` records elapsed time, Parquet growth, download counts, observed
+disconnects, and mean and maximum feed delay. Delay is the difference between the
+local receive time and the exchange timestamp, so it includes clock offset.
+`paper.sqlite` is updated after each committed batch. `--excel` exports it on exit.
+
 ## Validation
 
 ### Look-Ahead Bias Prevention
