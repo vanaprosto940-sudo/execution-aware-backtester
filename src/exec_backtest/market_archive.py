@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -36,6 +36,10 @@ class ArchiveLimitError(RuntimeError):
     """The next Parquet batch would exceed the configured byte limit."""
 
 
+class ArchiveObserverError(RuntimeError):
+    """A consumer failed after the corresponding archive batch was committed."""
+
+
 class Gap(BaseModel):
     kind: Literal["gap"] = "gap"
     source: Literal["capture"] = "capture"
@@ -65,6 +69,9 @@ _EVENT: TypeAdapter[Event] = TypeAdapter(Annotated[Event, Field(discriminator="k
 class RecordedEvent:
     ordinal: int
     event: Event
+
+    def digest_bytes(self) -> bytes:
+        return f"{self.ordinal}:".encode() + self.event.model_dump_json().encode() + b"\n"
 
     @property
     def received_at(self) -> datetime:
@@ -124,12 +131,20 @@ def atomic_bytes(path: Path, content: bytes) -> None:
 class EventArchive:
     """One writer with commit points at complete, atomic Parquet batches."""
 
-    def __init__(self, directory: Path, *, max_bytes: int, batch_size: int = 512) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        max_bytes: int,
+        batch_size: int = 512,
+        on_commit: Callable[[Sequence[RecordedEvent]], None] | None = None,
+    ) -> None:
         if max_bytes < 1 or batch_size < 1:
             raise ValueError("archive byte limit and batch size must be positive")
         self.directory = directory
         self.max_bytes = max_bytes
         self.batch_size = batch_size
+        self.on_commit = on_commit
         directory.mkdir(parents=True, exist_ok=True)
         parts = self._parts()
         self.bytes_written = sum(path.stat().st_size for path in parts)
@@ -163,7 +178,9 @@ class EventArchive:
         atomic_bytes(path, payload)
         self.committed_ordinal = self._pending[-1].ordinal
         self.bytes_written += len(payload)
-        self._pending.clear()
+        committed, self._pending = self._pending, []
+        if self.on_commit is not None:
+            self.on_commit(committed)
 
     def announcement_versions(self) -> Iterator[str]:
         for part in self._parts():

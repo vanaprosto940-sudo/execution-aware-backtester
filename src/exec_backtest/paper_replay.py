@@ -649,9 +649,7 @@ def replay(
     data_hash = hashlib.sha256()
     run = PaperReplay(settings)
     for record in records:
-        data_hash.update(
-            f"{record.ordinal}:".encode() + record.event.model_dump_json().encode() + b"\n"
-        )
+        data_hash.update(record.digest_bytes())
         run.process(record)
         run.decide(record)
         for order in plan.pop(record.ordinal, ()):

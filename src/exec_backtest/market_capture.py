@@ -25,7 +25,14 @@ from exec_backtest.bybit import (
     Trade,
     utc_now,
 )
-from exec_backtest.market_archive import ArchiveLimitError, Event, EventArchive, Gap, atomic_bytes
+from exec_backtest.market_archive import (
+    ArchiveLimitError,
+    ArchiveObserverError,
+    Event,
+    EventArchive,
+    Gap,
+    atomic_bytes,
+)
 from exec_backtest.market_book import BookError, OrderBooks
 
 
@@ -44,6 +51,8 @@ class CaptureReport:
     parquet_bytes_added: int
     received_counts: dict[str, int]
     symbols_with_snapshots: tuple[str, ...]
+    feed_delay_mean_ms: float | None
+    feed_delay_max_ms: float | None
 
 
 def _first_error(error: BaseException) -> BaseException:
@@ -61,6 +70,7 @@ async def capture(
     seconds: float | None = None,
     queue_size: int = 8192,
     announcement_interval: float = 60,
+    flush_interval: float | None = None,
 ) -> CaptureReport:
     """Record one observation session. A stopped session always requires new snapshots."""
     symbols = tuple(dict.fromkeys(symbols))
@@ -68,6 +78,8 @@ async def capture(
         raise ValueError("capture requires symbols, positive queue size and polling interval")
     if seconds is not None and seconds <= 0:
         raise ValueError("capture duration must be positive")
+    if flush_interval is not None and flush_interval <= 0:
+        raise ValueError("flush interval must be positive")
 
     queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=queue_size)
     counts: Counter[str] = Counter()
@@ -79,6 +91,9 @@ async def capture(
     initial_ordinal = archive.committed_ordinal
     initial_bytes = archive.bytes_written
     reason, detail = "duration_limit", ""
+    delay_count = 0
+    delay_total = 0.0
+    delay_max = 0.0
 
     def emit(event: Event) -> None:
         try:
@@ -87,9 +102,17 @@ async def capture(
             raise CaptureOverflowError("market capture queue full") from exc
 
     def write(event: Event) -> None:
+        nonlocal delay_count, delay_total, delay_max
         archive.append(event)
         if isinstance(event, (MarketUpdate, Trade)):
             counts[f"{event.symbol}.{event.kind}"] += 1
+            delay = (event.received_at - event.exchange_at).total_seconds() * 1000
+            if delay < 0:
+                counts["negative_feed_delay"] += 1
+            else:
+                delay_count += 1
+                delay_total += delay
+                delay_max = max(delay_max, delay)
         else:
             counts[event.kind] += 1
         if isinstance(event, Disconnect):
@@ -128,8 +151,21 @@ async def capture(
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(stream.run(symbols, emit))
                 tasks.create_task(news())
+                flush_at = loop.time() + flush_interval if flush_interval is not None else None
                 while True:
-                    write(await queue.get())
+                    try:
+                        async with asyncio.timeout_at(flush_at):
+                            event = await queue.get()
+                    except TimeoutError:
+                        archive.flush()
+                        assert flush_interval is not None
+                        flush_at = loop.time() + flush_interval
+                    else:
+                        write(event)
+                        if flush_at is not None and loop.time() >= flush_at:
+                            archive.flush()
+                            assert flush_interval is not None
+                            flush_at = loop.time() + flush_interval
     except TimeoutError:
         pass
     except asyncio.CancelledError:
@@ -138,6 +174,7 @@ async def capture(
     except (
         ExceptionGroup,
         ArchiveLimitError,
+        ArchiveObserverError,
         httpx.HTTPError,
         BybitError,
         OSError,
@@ -148,6 +185,8 @@ async def capture(
         detail = str(error)
         if isinstance(error, ArchiveLimitError):
             reason = "disk_limit"
+        elif isinstance(error, ArchiveObserverError):
+            reason = "checkpoint_error"
         elif isinstance(error, CaptureOverflowError):
             reason = "queue_overflow"
         elif isinstance(error, OSError):
@@ -162,16 +201,20 @@ async def capture(
                     write(queue.get_nowait())
         except BookError as exc:
             reason, detail = "market_error", str(exc)
+        except ArchiveObserverError as exc:
+            reason, detail = "checkpoint_error", str(exc)
         except (ArchiveLimitError, OSError) as exc:
             reason, detail = (
                 "disk_limit" if isinstance(exc, ArchiveLimitError) else "disk_error"
             ), str(exc)
         try:
-            if reason not in {"disk_limit", "disk_error"}:
+            if reason not in {"disk_limit", "disk_error", "checkpoint_error"}:
                 write(Gap(received_at=ended_at, reason=reason))
                 archive.flush()
         except ArchiveLimitError as exc:
             reason, detail = "disk_limit", str(exc)
+        except ArchiveObserverError as exc:
+            reason, detail = "checkpoint_error", str(exc)
         except (BookError, OSError) as exc:
             reason, detail = "market_error" if isinstance(exc, BookError) else "disk_error", str(
                 exc
@@ -187,6 +230,8 @@ async def capture(
             archive.bytes_written - initial_bytes,
             dict(counts),
             tuple(sorted(snapshots)),
+            round(delay_total / delay_count, 3) if delay_count else None,
+            round(delay_max, 3) if delay_count else None,
         )
         atomic_bytes(archive.directory / "capture-status.json", json.dumps(asdict(report)).encode())
     return report
@@ -198,9 +243,26 @@ async def _capture_from_bybit(
     directory.mkdir(parents=True, exist_ok=True)
     with FileLock(str(directory / "capture.lock"), timeout=0):
         archive = EventArchive(directory, max_bytes=max_bytes)
-        async with httpx.AsyncClient(base_url=REST_URL, timeout=12) as client:
-            api = BybitREST(client, seen_announcements=archive.announcement_versions())
-            return await capture(archive, api, BybitPublicStream(), symbols, seconds=seconds)
+        return await capture_bybit(archive, symbols, seconds=seconds)
+
+
+async def capture_bybit(
+    archive: EventArchive,
+    symbols: tuple[str, ...],
+    *,
+    seconds: float | None = None,
+    flush_interval: float | None = None,
+) -> CaptureReport:
+    async with httpx.AsyncClient(base_url=REST_URL, timeout=12) as client:
+        api = BybitREST(client, seen_announcements=archive.announcement_versions())
+        return await capture(
+            archive,
+            api,
+            BybitPublicStream(),
+            symbols,
+            seconds=seconds,
+            flush_interval=flush_interval,
+        )
 
 
 def main() -> int:

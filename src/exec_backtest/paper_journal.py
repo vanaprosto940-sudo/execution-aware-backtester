@@ -36,6 +36,9 @@ class PaperJournal:
                     payload TEXT NOT NULL,
                     PRIMARY KEY(run_id, event_index)
                 );
+                CREATE TABLE IF NOT EXISTS live_runs(
+                    run_id TEXT PRIMARY KEY REFERENCES runs(run_id)
+                );
                 """)
 
     def save(self, result: PaperResult) -> None:
@@ -60,18 +63,63 @@ class PaperJournal:
                     )
                 return
             connection.execute("INSERT INTO runs VALUES (?, ?)", (run_id, state))
-            connection.executemany(
-                "INSERT INTO business_events VALUES (?, ?, ?, ?, ?)",
-                (
-                    (run_id, index, event.ordinal, event.kind, payload)
-                    for index, (event, payload) in enumerate(
-                        zip(result.events, payloads, strict=True)
-                    )
-                ),
-            )
+            self._append(connection, result, 0)
+
+    @staticmethod
+    def _append(connection: sqlite3.Connection, result: PaperResult, offset: int) -> None:
+        connection.executemany(
+            "INSERT INTO business_events VALUES (?, ?, ?, ?, ?)",
+            (
+                (result.settings.run_id, index, event.ordinal, event.kind, event.model_dump_json())
+                for index, event in enumerate(result.events, offset)
+            ),
+        )
+
+    def live_state(self, run_id: str) -> PaperResult | None:
+        with closing(sqlite3.connect(self.path)) as connection:
+            row = connection.execute(
+                "SELECT state FROM runs JOIN live_runs USING(run_id) WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        return PaperResult.model_validate({**json.loads(row[0]), "events": []}) if row else None
+
+    def checkpoint(self, result: PaperResult, previous: PaperResult | None) -> None:
+        """Append a committed batch to a live run with an optimistic cursor check."""
+        run_id = result.settings.run_id
+        state = result.model_dump_json(exclude={"events"})
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("BEGIN IMMEDIATE")
+            if previous is None:
+                exists = connection.execute(
+                    "SELECT 1 FROM runs WHERE run_id = ?", (run_id,)
+                ).fetchone()
+                if exists:
+                    raise JournalConflictError(f"Run {run_id!r} already exists")
+                connection.execute("INSERT INTO runs VALUES (?, ?)", (run_id, state))
+                connection.execute("INSERT INTO live_runs VALUES (?)", (run_id,))
+                offset = 0
+            else:
+                if (
+                    result.settings != previous.settings
+                    or result.last_ordinal <= previous.last_ordinal
+                ):
+                    raise JournalConflictError(f"Invalid checkpoint for run {run_id!r}")
+                updated = connection.execute(
+                    "UPDATE runs SET state = ? WHERE run_id = ? AND state = ? "
+                    "AND run_id IN (SELECT run_id FROM live_runs)",
+                    (state, run_id, previous.model_dump_json(exclude={"events"})),
+                )
+                if updated.rowcount != 1:
+                    raise JournalConflictError(f"Checkpoint changed for run {run_id!r}")
+                (offset,) = connection.execute(
+                    "SELECT COALESCE(MAX(event_index) + 1, 0) FROM business_events WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()
+            self._append(connection, result, offset)
 
     def load(self, run_id: str) -> PaperResult:
         with closing(sqlite3.connect(self.path)) as connection:
+            connection.execute("BEGIN")
             row = connection.execute(
                 "SELECT state FROM runs WHERE run_id = ?", (run_id,)
             ).fetchone()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from decimal import Decimal
@@ -16,7 +16,7 @@ import pytest
 from test_bybit import NOW, FakeSocket, instrument, trade_frame
 
 from exec_backtest.bybit import REST_URL, BybitPublicStream, BybitREST, Disconnect, MarketUpdate
-from exec_backtest.market_archive import ArchiveLimitError, EventArchive, Gap
+from exec_backtest.market_archive import ArchiveLimitError, EventArchive, Gap, RecordedEvent
 from exec_backtest.market_book import BookError, OrderBooks
 from exec_backtest.market_capture import capture
 
@@ -141,7 +141,13 @@ def book_frame(frame_type: str, update_id: int) -> str:
 
 
 def captured_fixture(
-    directory: Path, frames: list[str | Exception], *, budget: int, queue_size: int
+    directory: Path,
+    frames: list[str | Exception],
+    *,
+    budget: int,
+    queue_size: int,
+    flush_interval: float | None = None,
+    on_commit: Callable[[Sequence[RecordedEvent]], None] | None = None,
 ):
     socket = FakeSocket(frames)
     seen = {
@@ -163,7 +169,7 @@ def captured_fixture(
             rows = [seen]
         return httpx.Response(200, json={"retCode": 0, "result": {"list": rows}})
 
-    archive = EventArchive(directory, max_bytes=budget)
+    archive = EventArchive(directory, max_bytes=budget, on_commit=on_commit)
 
     async def run():
         async with httpx.AsyncClient(
@@ -178,9 +184,26 @@ def captured_fixture(
                 ["BTCUSDT"],
                 seconds=0.025,
                 queue_size=queue_size,
+                flush_interval=flush_interval,
             )
 
     return asyncio.run(run()), archive
+
+
+def test_capture_flushes_quiet_stream_before_session_end(tmp_path: Path) -> None:
+    batches: list[Sequence[RecordedEvent]] = []
+    report, archive = captured_fixture(
+        tmp_path,
+        [book_frame("snapshot", 9)],
+        budget=2**20,
+        queue_size=16,
+        flush_interval=0.005,
+        on_commit=batches.append,
+    )
+    assert report.reason == "duration_limit"
+    assert batches[0][-1].event.kind != "gap"
+    assert batches[-1][-1].event.kind == "gap"
+    assert [record for batch in batches for record in batch] == list(archive.records())
 
 
 def test_capture_writes_quality_counts_and_deduplicates_news_after_restart(tmp_path: Path) -> None:
