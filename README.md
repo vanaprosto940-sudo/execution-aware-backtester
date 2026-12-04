@@ -287,6 +287,38 @@ execution-aware-backtester/
 
 ---
 
+## Bybit announcement reaction study
+
+Run the offline study on the Parquet archive written by market capture or the
+continuous paper pilot. It emits JSON with one row per announcement version
+and exact USDT contract in the title. Unmatched and spot announcements are
+reported with a reason.
+
+```powershell
+.\.venv\Scripts\python.exe -m exec_backtest.announcement_study --directory output/pilot |
+  Set-Content -Encoding utf8 output/announcement-study.json
+```
+
+The report compares quotes at receipt and at the first qualifying book, then
+at 1, 5 and 10 minutes from each anchor. Receipt uses the first subsequent
+two-sided quote. The second anchor requires archived Trading metadata for the
+USDT perpetual and sufficient best-quote size for a minimum order on each
+side. Scheduled listing time is a lower bound. The search lasts 15 minutes
+from that bound or receipt, whichever is later. A revision of the same
+announcement supersedes any pending executable anchor. Scheduled delistings
+end observation at the stated time.
+
+Each measurement takes the first qualifying quote at or after its target
+within five seconds by default. Change the tolerance with
+`--max-quote-delay-ms`. The report includes quoted notional at each best price,
+spread and midpoint movement in basis points. Missing observations describe
+capture gaps, unavailable quotes or an archive that ended early. These
+measurements describe market quotes. Strategy warmup, fills and fees are
+outside this study. Capture currently watches only its configured symbols
+and resolves the tradable universe at startup. A new contract can be studied
+from its first book only when the archive includes its Trading metadata and
+market data.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE) for details.
