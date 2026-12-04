@@ -142,9 +142,33 @@ versions in arrival order in Parquet. It reports stream counts and interruptions
 A reconnect or capture restart requires a fresh orderbook snapshot. The capture stops
 when the local queue loses an event or the configured Parquet budget is reached.
 
+To collect newly activated USDT perpetuals alongside the fixed symbols, enable
+`--follow-listings` in the capture command:
+
+```powershell
+.\.venv\Scripts\python.exe -m exec_backtest.market_capture --directory output/listings --symbols BTCUSDT ETHUSDT --follow-listings --seconds 3600
+```
+
+In this mode, capture compares a startup catalogue with subsequent polls.
+Once a regular USDT perpetual first appears as Trading, capture writes its
+instrument metadata and opens an independent public WebSocket subscription.
+Pre-market contracts qualify after they convert to regular contracts. A
+restarted capture also restores previously archived contracts that still
+qualify, up to the configured capacity. The first recorded book is the first
+snapshot received after subscription. Data between exchange launch and
+discovery or connection may be missing.
+
+The default poll interval is 10 seconds and the default capacity is 24
+additional symbols per session. Use `--listing-poll-seconds` and
+`--max-listing-symbols` to change them. The status report shows additional
+symbols, symbols with snapshots, catalogue failures, and any listings skipped
+at capacity. The listing mode is exposed in the standalone recorder. The
+continuous pilot trades its configured paper universe.
+
 Bybit V5 references cover the [public connection](https://bybit-exchange.github.io/docs/v5/ws/connect),
 [orderbook](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook) and
-[announcements](https://bybit-exchange.github.io/docs/v5/announcement).
+[announcements](https://bybit-exchange.github.io/docs/v5/announcement), and the
+[instrument catalogue](https://bybit-exchange.github.io/docs/v5/market/instrument).
 
 ## Paper replay and reports
 
@@ -314,10 +338,8 @@ within five seconds by default. Change the tolerance with
 spread and midpoint movement in basis points. Missing observations describe
 capture gaps, unavailable quotes or an archive that ended early. These
 measurements describe market quotes. Strategy warmup, fills and fees are
-outside this study. Capture currently watches only its configured symbols
-and resolves the tradable universe at startup. A new contract can be studied
-from its first book only when the archive includes its Trading metadata and
-market data.
+outside this study. Capture with `--follow-listings` can provide the Trading
+metadata and orderbook updates for contracts activated during a session.
 
 ## License
 

@@ -15,10 +15,11 @@ import polars as pl
 import pytest
 from test_bybit import NOW, FakeSocket, instrument, trade_frame
 
+from exec_backtest.announcement_study import study
 from exec_backtest.bybit import REST_URL, BybitPublicStream, BybitREST, Disconnect, MarketUpdate
 from exec_backtest.market_archive import ArchiveLimitError, EventArchive, Gap, RecordedEvent
 from exec_backtest.market_book import BookError, OrderBooks
-from exec_backtest.market_capture import capture
+from exec_backtest.market_capture import ListingCapture, capture
 
 
 def update(
@@ -243,3 +244,179 @@ def test_capture_marks_queue_loss_and_disk_limit(tmp_path: Path) -> None:
         json.loads((archive.directory / "capture-status.json").read_text())["reason"]
         == "disk_limit"
     )
+
+
+def test_listing_capture_discovers_and_restores_perpetuals(tmp_path: Path) -> None:
+    async def session(*, resumed: bool):
+        calls = 0
+        subscriptions: list[tuple[str, ...]] = []
+        new_snapshot = asyncio.Event()
+        baseline = [instrument(symbol) for symbol in ("BTCUSDT", "OLDUSDT")]
+        active = [
+            *baseline,
+            instrument("ALPHAUSDT"),
+            instrument("ZETAUSDT"),
+            instrument("BRAVOUSDC", settleCoin="USDC"),
+            instrument("DATEDUSDT", contractType="LinearFutures"),
+        ]
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            nonlocal calls
+            rows: list[dict] = []
+            if request.url.path == "/v5/market/instruments-info":
+                calls += 1
+                if resumed or calls >= 3:
+                    rows = active
+                elif calls == 1:
+                    rows = [*baseline, {**instrument("ALPHAUSDT"), "isPreListing": True}]
+                else:
+                    return httpx.Response(503, json={"error": "catalog unavailable"})
+            elif request.url.params["type"] == "new_crypto":
+                rows = [
+                    {
+                        "url": "https://announcements.bybit.com/alpha",
+                        "type": {"key": "new_crypto"},
+                        "title": "New ALPHAUSDT Perpetual Contract",
+                    }
+                ]
+            return httpx.Response(200, json={"retCode": 0, "result": {"list": rows}})
+
+        class Socket(FakeSocket):
+            symbol: str
+            receives: int = 0
+
+            async def send(self, message: str) -> None:
+                await super().send(message)
+                payload = json.loads(message)
+                if payload["op"] == "subscribe":
+                    args = tuple(payload["args"])
+                    subscriptions.append(args)
+                    self.symbol = args[0].rsplit(".", 1)[1]
+
+            async def recv(self) -> str:
+                self.receives += 1
+                if self.receives == 1:
+                    if self.symbol == "ALPHAUSDT":
+                        new_snapshot.set()
+                    return book_frame("snapshot", 9).replace("BTCUSDT", self.symbol)
+                if self.receives == 2 and self.symbol == "BTCUSDT":
+                    await new_snapshot.wait()
+                    return book_frame("delta", 10)
+                return await super().recv()
+
+        @asynccontextmanager
+        async def open_socket() -> AsyncIterator[Socket]:
+            yield Socket([])
+
+        archive = EventArchive(tmp_path, max_bytes=2**20, batch_size=3)
+        async with httpx.AsyncClient(
+            base_url=REST_URL, transport=httpx.MockTransport(respond)
+        ) as client:
+            report = await capture(
+                archive,
+                BybitREST(client, seen_announcements=archive.announcement_versions()),
+                BybitPublicStream(connect_socket=open_socket),
+                ["BTCUSDT"],
+                seconds=0.1,
+                listings=ListingCapture(poll_seconds=0.005, max_symbols=1),
+            )
+        return report, archive, subscriptions
+
+    report, archive, subscriptions = asyncio.run(session(resumed=False))
+    assert report.reason == "duration_limit"
+    assert report.listing_symbols == ("ALPHAUSDT",)
+    assert report.symbols_with_snapshots == ("ALPHAUSDT", "BTCUSDT")
+    assert report.received_counts["BTCUSDT.orderbook"] == 2
+    assert report.received_counts["listing_catalog_errors"] == 1
+    assert report.received_counts["listing_capacity_rejections"] == 1
+    assert "503" in (report.listing_catalog_error or "")
+    records = list(archive.records())
+    market = [r for r in records if r.event.kind != "announcement"]
+    assert [(r.event.kind, getattr(r.event, "symbol", None)) for r in market] == [
+        ("gap", None),
+        ("instrument", "BTCUSDT"),
+        ("orderbook", "BTCUSDT"),
+        ("instrument", "ALPHAUSDT"),
+        ("orderbook", "ALPHAUSDT"),
+        ("orderbook", "BTCUSDT"),
+        ("gap", None),
+    ]
+    [reaction] = study(records).reactions
+    assert reaction.symbol == "ALPHAUSDT"
+    assert reaction.from_executable_book is not None
+    baseline = reaction.from_executable_book.baseline
+    assert baseline is not None and baseline.quote is not None
+    assert baseline.quote.ordinal == market[4].ordinal
+    assert [topics[0] for topics in subscriptions] == [
+        "publicTrade.BTCUSDT",
+        "publicTrade.ALPHAUSDT",
+    ]
+    first_end = archive.committed_ordinal
+    report, archive, subscriptions = asyncio.run(session(resumed=True))
+    assert report.listing_symbols == ("ALPHAUSDT",)
+    assert report.symbols_with_snapshots == ("ALPHAUSDT", "BTCUSDT")
+    assert len(subscriptions) == 2
+    assert archive.instrument_symbols() == {"BTCUSDT", "ALPHAUSDT"}
+    assert "announcement" not in report.received_counts
+    assert [r.event.kind for r in archive.records(after=first_end)][:3] == [
+        "gap",
+        "instrument",
+        "instrument",
+    ]
+
+
+def test_rejected_listing_subscription_keeps_fixed_capture_running(tmp_path: Path) -> None:
+    async def run():
+        polls = 0
+        rejected = asyncio.Event()
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            nonlocal polls
+            rows: list[dict] = []
+            if request.url.path == "/v5/market/instruments-info":
+                polls += 1
+                rows = [instrument("BTCUSDT")]
+                if polls > 1:
+                    rows.append(instrument("ALPHAUSDT"))
+            return httpx.Response(200, json={"retCode": 0, "result": {"list": rows}})
+
+        class Socket(FakeSocket):
+            listing: bool
+
+            async def send(self, message: str) -> None:
+                await super().send(message)
+                subscription = json.loads(message)
+                self.listing = subscription["args"][0].endswith("ALPHAUSDT")
+
+            async def recv(self) -> str:
+                if self.listing:
+                    rejected.set()
+                    return '{"op":"subscribe","success":false,"ret_msg":"unknown topic"}'
+                await rejected.wait()
+                return await super().recv()
+
+        @asynccontextmanager
+        async def open_socket() -> AsyncIterator[Socket]:
+            yield Socket([book_frame("snapshot", 9)])
+
+        archive = EventArchive(tmp_path, max_bytes=2**20)
+        async with httpx.AsyncClient(
+            base_url=REST_URL, transport=httpx.MockTransport(respond)
+        ) as client:
+            report = await capture(
+                archive,
+                BybitREST(client),
+                BybitPublicStream(connect_socket=open_socket),
+                ["BTCUSDT"],
+                seconds=0.075,
+                listings=ListingCapture(poll_seconds=0.005),
+            )
+        return report, archive
+
+    report, archive = asyncio.run(run())
+    assert report.reason == "duration_limit"
+    assert report.symbols_with_snapshots == ("BTCUSDT",)
+    assert report.received_counts["listing_subscription_errors"] == 1
+    [gap] = [r.event for r in archive.records() if isinstance(r.event, Gap) and r.event.symbols]
+    assert gap.symbols == ("ALPHAUSDT",)
+    assert "unknown topic" in gap.reason
