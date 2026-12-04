@@ -189,6 +189,20 @@ class EventArchive:
             )
             yield from values.collect()["event_id"].to_list()
 
+    def instrument_symbols(self) -> set[str]:
+        """Recover the previously tracked contracts without decoding market updates."""
+        parts = self._parts()
+        if not parts:
+            return set()
+        symbols = (
+            pl.scan_parquet(parts)
+            .filter(pl.col("kind") == "instrument")
+            .select("symbol")
+            .unique()
+            .collect()
+        )
+        return set(symbols["symbol"].to_list())
+
     def records(self, *, after: int = 0) -> Iterator[RecordedEvent]:
         """Read the original arrival order and reject missing or unknown records."""
         expected = after + 1
