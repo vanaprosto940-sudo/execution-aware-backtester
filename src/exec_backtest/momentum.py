@@ -21,11 +21,33 @@ class Features:
     signed_fraction: Decimal
 
 
+class TradeWindow:
+    """Keep signed and gross flow without rescanning every trade on each L2 tick."""
+
+    def __init__(self) -> None:
+        self.items: deque[tuple[datetime, Decimal]] = deque()
+        self.gross = ZERO
+        self.signed = ZERO
+
+    def append(self, now: datetime, value: Decimal) -> None:
+        self.items.append((now, value))
+        self.gross += abs(value)
+        self.signed += value
+
+    def expire(self, cutoff: datetime) -> None:
+        while self.items and self.items[0][0] < cutoff:
+            _, value = self.items.popleft()
+            self.gross -= abs(value)
+            self.signed -= value
+        if not self.items:
+            self.gross = self.signed = ZERO
+
+
 class MomentumWindow:
     def __init__(self, duration: timedelta) -> None:
         self.duration = duration
         self.books: dict[str, deque[tuple[datetime, int, int, Decimal]]] = defaultdict(deque)
-        self.trades: dict[str, deque[tuple[datetime, Decimal]]] = defaultdict(deque)
+        self.trades: dict[str, TradeWindow] = defaultdict(TradeWindow)
 
     def _reset(self, symbols: tuple[str, ...]) -> None:
         for symbol in symbols or tuple(self.books):
@@ -42,9 +64,8 @@ class MomentumWindow:
             if not (event.block_trade or event.rpi):
                 notional = event.price * event.quantity * (1 if event.side == "Buy" else -1)
                 trades = self.trades[event.symbol]
-                trades.append((now, notional))
-                while trades and trades[0][0] < now - self.duration:
-                    trades.popleft()
+                trades.expire(now - self.duration)
+                trades.append(now, notional)
         elif isinstance(event, MarketUpdate):
             if book is None:
                 self._reset((event.symbol,))
@@ -67,14 +88,13 @@ class MomentumWindow:
         if samples[0][0] > cutoff:
             return None
         trades = self.trades[book.symbol]
-        while trades and trades[0][0] < cutoff:
-            trades.popleft()
-        gross = sum((abs(value) for _, value in trades), ZERO)
+        trades.expire(cutoff)
+        gross = trades.gross
         return Features(
             samples[0][1],
             record.ordinal,
             (mid / samples[0][3] - 1) * 10_000,
             (ask - bid) / mid * 10_000,
             gross,
-            sum((value for _, value in trades), ZERO) / gross if gross else ZERO,
+            trades.signed / gross if gross else ZERO,
         )

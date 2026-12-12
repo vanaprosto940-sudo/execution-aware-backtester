@@ -197,6 +197,64 @@ The reference round trip and SQLite → Excel reconciliation run on synthetic da
 .\.venv\Scripts\python.exe -m pytest -o addopts= -q tests/test_paper_replay.py::test_spec_scenario_matches_exact_equity_and_replays_identically
 ```
 
+## Comparing paper entries and exposure
+
+Run the following from the repository root on a **completed** pilot archive.
+Running from `src` selects this checkout even if the virtual environment has an
+older non-editable install. This command works offline and writes a timestamped
+`output/comparison-*.json` beside the capture directory.
+
+```powershell
+Push-Location .\src
+try {
+    ..\.venv\Scripts\python.exe -m exec_backtest.paper_compare --directory ..\output\pilot-8h
+} finally {
+    Pop-Location
+}
+```
+
+All eight portfolios start with 40 virtual USDT. The comparison reads the archive
+once in arrival order, sharing immutable book snapshots and trailing features.
+Each portfolio has its own pending orders, positions, margin, fees and stops.
+
+| Run | Entry rule | Leverage | Risk budget per entry |
+| --- | --- | ---: | ---: |
+| baseline | price_flow | 3x | 1% |
+| volume | price_volume | 3x | 1% |
+| pause | flow_pause | 3x | 1% |
+| cost | flow_cost | 3x | 1% |
+| selective | flow_selective | 3x | 1% |
+| leverage_only | price_flow | 10x | 1% |
+| larger_size | price_flow | 10x | 3% |
+| selective_larger | flow_selective | 10x | 3% |
+
+The pause blocks new entries in **any** symbol for 60 seconds after becoming flat,
+including after liquidation. Partial exits keep the position active. The cost filter
+requires the absolute trailing move in basis points to exceed the sum of two taker
+fees, the current spread and two IOC slippage allowances. This is a screening
+hypothesis about past momentum. Future returns are unknown. Both variants keep
+the original flow test and exit rules. `flow_selective` combines the two filters.
+Use any of these names with `--strategy` in paper replay or a fresh pilot.
+Defaults stay unchanged. Higher exposure scenarios are offline stress tests only.
+
+For a matching default pilot, look for `pilot_check: matched`. The check compares
+the archive digest, terminal state and individual fills to the read-only SQLite
+journal, allowing the run ID to differ. Investigate mismatches before interpreting
+any comparison. With another pilot configuration or no journal, the baseline
+is an independent reference.
+
+- `closed_after_fees` sums complete round trips after trading fees. It excludes
+  open positions, liquidations and funding. Check those separately.
+- `cash_change` includes every posted fee, liquidation and recorded funding payment.
+  Funding is only modeled for recorded settlements. `end_return_pct` includes
+  mark-to-market P&L and is null when the ending mark is stale or missing.
+- Compare entry counts, mean entry notional, drawdown and liquidations alongside
+  returns. Leverage changes required margin. Position size can remain capped by
+  risk budget, available depth or lot size.
+- Treat the first recording as exploratory. Freeze the rules and repeat on fresh,
+  non-overlapping captures before drawing conclusions. A flat run with zero fills
+  gives no evidence of an edge.
+
 ## Continuous paper pilot
 
 Use a fresh pilot directory and run the short session from PowerShell.

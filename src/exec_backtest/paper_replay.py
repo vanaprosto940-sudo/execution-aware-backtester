@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field, TypeAdapter
 
@@ -27,10 +27,16 @@ from exec_backtest.paper_execution import (
     opposite,
 )
 
+Strategy = Literal[
+    "scripted", "price_volume", "price_flow", "flow_pause", "flow_cost", "flow_selective"
+]
+MARKET_STRATEGIES = tuple(name for name in get_args(Strategy) if name != "scripted")
+REENTRY_PAUSE = timedelta(seconds=60)
+
 
 class PaperSettings(BaseModel):
     run_id: str = Field(min_length=1)
-    strategy: Literal["scripted", "price_volume", "price_flow"] = "scripted"
+    strategy: Strategy = "scripted"
     initial_cash: Decimal = Field(default=Decimal(40), gt=0)
     leverage: Decimal = Field(default=Decimal(3), ge=1)
     taker_fee: Decimal = Field(default=Decimal("0.00055"), ge=0, lt=1)
@@ -119,6 +125,7 @@ class PaperReplay:
         self.ordinal = 0
         self.now: datetime | None = None
         self.events: list[BusinessEvent] = []
+        self.last_flat_at: datetime | None = None
         self.last_decision: dict[str, datetime] = {}
         self.momentum = (
             MomentumWindow(timedelta(milliseconds=settings.signal_window_ms))
@@ -173,6 +180,8 @@ class PaperReplay:
     def _record_exposure(self, symbol: str, side: Side) -> None:
         position = self.account.position
         qty = position.quantity if position is not None else ZERO
+        if position is None:
+            self.last_flat_at = self.when
         self.exposures[symbol].append((self.when, side, qty))
 
     def _ticker(self, event: MarketUpdate) -> None:
@@ -481,13 +490,16 @@ class PaperReplay:
             self.pending = None
             self._match(book, pending.order, pending.quantity, pending.limit)
 
-    def process(self, record: RecordedEvent) -> None:
+    def _advance(self, record: RecordedEvent) -> None:
         if record.ordinal != self.ordinal + 1:
             raise ValueError("Replay requires the complete original arrival sequence")
         self.ordinal = record.ordinal
         self.now = max(self.now or record.received_at, record.received_at)
         if self.pending is not None and self.when > self.pending.expires_at:
             self._cancel("expired")
+
+    def process(self, record: RecordedEvent) -> None:
+        self._advance(record)
         event = record.event
         if isinstance(event, Gap):
             if event.scope == "market":
@@ -508,34 +520,44 @@ class PaperReplay:
             if event.kind == "ticker":
                 self._ticker(event)
                 return
-            ready_before = self._valid_book(event.symbol) is not None
-            if ready_before and event.update_type == "snapshot" and event.data.get("u") == 1:
-                self._gap((event.symbol,), "exchange_book_reset")
-                ready_before = False
-            try:
-                book = self.books.update(event)
-            except BookError as exc:
-                self._gap((event.symbol,), str(exc))
-                return
-            if book is not None:
-                if not ready_before and self._valid_book(event.symbol) is not None:
-                    self.emit("book_ready", event.symbol, update_id=book.update_id)
-                self._on_book(book)
+            self._update_book(event, (self,))
+
+    def _update_book(self, event: MarketUpdate, runs: tuple[PaperReplay, ...]) -> None:
+        # Synchronized replays share immutable L2 snapshots, never orders or balances.
+        ready_before = self._valid_book(event.symbol) is not None
+        if ready_before and event.update_type == "snapshot" and event.data.get("u") == 1:
+            for run in runs:
+                run._gap((event.symbol,), "exchange_book_reset")
+            ready_before = False
+        try:
+            book = self.books.update(event)
+        except BookError as exc:
+            for run in runs:
+                run._gap((event.symbol,), str(exc))
+            return
+        if book is not None:
+            became_ready = not ready_before and self._valid_book(event.symbol) is not None
+            for run in runs:
+                run.books.books[event.symbol] = book
+                if became_ready:
+                    run.emit("book_ready", event.symbol, update_id=book.update_id)
+                run._on_book(book)
 
     def decide(self, record: RecordedEvent) -> None:
+        self._decide_group(record, (self,))
+
+    def _decide_group(self, record: RecordedEvent, runs: tuple[PaperReplay, ...]) -> None:
         if self.momentum is None:
             return
         event = record.event
         book = self._valid_book(event.symbol) if isinstance(event, MarketUpdate) else None
         features = self.momentum.observe(record, self.when, book)
-        if (
-            book is None
-            or not isinstance(event, MarketUpdate)
-            or event.kind != "orderbook"
-            or self.pending
-            or self.stop_ordinal is not None
-            or self.delisted.get(book.symbol)
-        ):
+        if book is not None and isinstance(event, MarketUpdate) and event.kind == "orderbook":
+            for run in runs:
+                run._consider(book, features)
+
+    def _consider(self, book: Book, features: Features | None) -> None:
+        if self.pending or self.stop_ordinal is not None or self.delisted.get(book.symbol):
             return
         if not self._decision_due(book.symbol):
             return
@@ -569,10 +591,23 @@ class PaperReplay:
             return None
         direction = 1 if features.return_bps > 0 else -1
         if (
-            settings.strategy == "price_flow"
+            settings.strategy != "price_volume"
             and direction * features.signed_fraction < settings.min_flow_fraction
         ):
             return None
+        if (
+            settings.strategy in ("flow_pause", "flow_selective")
+            and self.last_flat_at is not None
+            and self.when - self.last_flat_at < REENTRY_PAUSE
+        ):
+            return None
+        # A filter on the *past* move, never an estimate of the next return.
+        if settings.strategy in ("flow_cost", "flow_selective"):
+            hurdle = (
+                20_000 * settings.taker_fee + features.spread_bps + 2 * settings.order_slippage_bps
+            )
+            if abs(features.return_bps) <= hurdle:
+                return None
         side: Side = "Buy" if direction == 1 else "Sell"
         limit = self._limit(book, side)
         return PaperOrder(
@@ -638,6 +673,28 @@ class PaperReplay:
         )
 
 
+class ReplayGroup:
+    """Advance market strategies with identical data windows over one stream."""
+
+    def __init__(self, settings: Iterable[PaperSettings]) -> None:
+        self.runs = tuple(PaperReplay(item) for item in settings)
+        windows = {(r.settings.signal_window_ms, r.settings.max_quote_age_ms) for r in self.runs}
+        if len(windows) != 1 or any(r.momentum is None for r in self.runs):
+            raise ValueError("Group requires market strategies with identical data windows")
+
+    def step(self, record: RecordedEvent) -> None:
+        first = self.runs[0]
+        event = record.event
+        if isinstance(event, MarketUpdate) and event.kind == "orderbook":
+            for run in self.runs:
+                run._advance(record)
+            first._update_book(event, self.runs)
+        else:
+            for run in self.runs:
+                run.process(record)
+        first._decide_group(record, self.runs)
+
+
 def replay(
     records: Iterable[RecordedEvent], orders: Iterable[PaperOrder], settings: PaperSettings
 ) -> PaperResult:
@@ -665,9 +722,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
-    parser.add_argument(
-        "--strategy", choices=["scripted", "price_volume", "price_flow"], default="scripted"
-    )
+    parser.add_argument("--strategy", choices=get_args(Strategy), default="scripted")
     parser.add_argument(
         "--orders", type=Path, help="JSON array of paper orders keyed by observation."
     )
