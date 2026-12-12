@@ -197,6 +197,127 @@ The reference round trip and SQLite → Excel reconciliation run on synthetic da
 .\.venv\Scripts\python.exe -m pytest -o addopts= -q tests/test_paper_replay.py::test_spec_scenario_matches_exact_equity_and_replays_identically
 ```
 
+## Comparing paper entries and exposure
+
+Run the following from the repository root on a **completed** pilot archive.
+Running from `src` selects this checkout even if the virtual environment has an
+older non-editable install. This command works offline and writes a timestamped
+`output/comparison-*.json` beside the capture directory.
+
+```powershell
+Push-Location .\src
+try {
+    ..\.venv\Scripts\python.exe -m exec_backtest.paper_compare --directory ..\output\pilot-8h
+} finally {
+    Pop-Location
+}
+```
+
+All eight portfolios start with 40 virtual USDT. The comparison reads the archive
+once in arrival order, sharing immutable book snapshots and trailing features.
+Each portfolio has its own pending orders, positions, margin, fees and stops.
+
+| Run | Entry rule | Leverage | Risk budget per entry |
+| --- | --- | ---: | ---: |
+| baseline | price_flow | 3x | 1% |
+| volume | price_volume | 3x | 1% |
+| pause | flow_pause | 3x | 1% |
+| cost | flow_cost | 3x | 1% |
+| selective | flow_selective | 3x | 1% |
+| leverage_only | price_flow | 10x | 1% |
+| larger_size | price_flow | 10x | 3% |
+| selective_larger | flow_selective | 10x | 3% |
+
+The pause blocks new entries in **any** symbol for 60 seconds after becoming flat,
+including after liquidation. Partial exits keep the position active. The cost filter
+requires the absolute trailing move in basis points to exceed the sum of two taker
+fees, the current spread and two IOC slippage allowances. This is a screening
+hypothesis about past momentum. Future returns are unknown. Both variants keep
+the original flow test and exit rules. `flow_selective` combines the two filters.
+Use any of these names with `--strategy` in paper replay or a fresh pilot.
+Defaults stay unchanged. Higher exposure scenarios are offline stress tests only.
+
+For a matching default pilot, look for `pilot_check: matched`. The check compares
+the archive digest, terminal state and individual fills to the read-only SQLite
+journal, allowing the run ID to differ. Investigate mismatches before interpreting
+any comparison. With another pilot configuration or no journal, the baseline
+is an independent reference.
+
+- `closed_after_fees` sums complete round trips after trading fees. It excludes
+  open positions, liquidations and funding. Check those separately.
+- `cash_change` includes every posted fee, liquidation and recorded funding payment.
+  Funding is only modeled for recorded settlements. `end_return_pct` includes
+  mark-to-market P&L and is null when the ending mark is stale or missing.
+- Compare entry counts, mean entry notional, drawdown and liquidations alongside
+  returns. Leverage changes required margin. Position size can remain capped by
+  risk budget, available depth or lot size.
+- Treat the first recording as exploratory. Freeze the rules and repeat on fresh,
+  non-overlapping captures before drawing conclusions. A flat run with zero fills
+  gives no evidence of an edge.
+
+## Signal and exit research on a completed pilot
+
+From the repository root in PowerShell, use the same local recording as the
+comparison. This is offline and leaves the archive and pilot journal untouched.
+
+```powershell
+Push-Location .\src
+try {
+    ..\.venv\Scripts\python.exe -m exec_backtest.paper_research --directory ..\output\pilot-8h
+} finally {
+    Pop-Location
+}
+```
+
+The command creates a new `output/research-*.json` beside the pilot directory.
+Check `pilot_check` first. The command returns a nonzero status unless the
+reference replay matches the pilot journal. The control checks the input digest,
+settings, final state and fills. No research policy is enabled in the pilot.
+
+### Portfolio comparisons
+
+The three reference portfolios are `baseline`, `selective` and `pause`. The six
+experiments below change only the indicated rules relative to `pause`, which
+waits 60 seconds after becoming flat. They keep the same exposure limits,
+100 ms execution latency, 40 USDT start, 3x leverage and 1% risk budget.
+
+| Experiment | Rule |
+| --- | --- |
+| pause_depth | Require five levels per side and at least 10% signed quantity imbalance in the trade direction, using (bid quantity − ask quantity) / total quantity. |
+| pause_trend | Require at least 5 bp of aligned midprice movement from 150 to 30 seconds before the decision. |
+| pause_both | Require both entry tests. |
+| pause_target | Submit a close when the visible full-size exit would net at least 5 bp. |
+| pause_trail | Arm at 10 bp net and submit a close after a 5 bp decline from the observed high. |
+| pause_both_trail | Combine both entry tests with the trailing exit. |
+
+A basis point (bp) is 0.01% of entry notional. Trend samples are at least one
+second apart and at most two seconds old at each historical boundary. Gaps reset
+the trend and untriggered trailing high. Ordinary exits have priority. Profit
+triggers use visible depth after both fees. The order can fill only on a later
+book, so its profit can disappear. Unfilled or partial profit exits retry on
+subsequent eligible decisions. All thresholds are exploratory.
+
+### Identical entries at different horizons
+
+`entry_studies` tracks actual entry fills of `baseline` and `pause`, independently
+of later portfolio decisions. For each original quantity the first valid book
+at or after 30, 60, 180, 300 and 900 seconds sets a tick-rounded IOC limit.
+The first later book after latency determines the hypothetical fill. Both fees
+are charged. A market gap, a book interruption longer than two seconds, an
+incomplete fill or the end of the archive can leave a horizon unmeasured.
+Check the counts. Missing observations are never counted as zero returns.
+
+Compare `paired_mean_net_bps` across horizons on entries with all five outcomes.
+Also inspect coverage, individual observations, medians and the unpaired means.
+These overlapping hypothetical exits ignore portfolio constraints, funding,
+liquidation and earlier exits. Do not sum them into a portfolio return.
+
+Use `runs` for actual simulated portfolio comparisons. Inspect closed net per
+trade, trade count, drawdown, liquidations, recorded funding and any open risk.
+A missing final mark gives a null end return. Compare against staying flat.
+Choose rules before collecting a new, non-overlapping validation sample and
+keep the same rules on that sample. Reusing the exploratory tape can overfit it.
+
 ## Continuous paper pilot
 
 Use a fresh pilot directory and run the short session from PowerShell.

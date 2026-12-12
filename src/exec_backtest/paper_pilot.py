@@ -24,7 +24,7 @@ from exec_backtest.market_archive import (
 )
 from exec_backtest.market_capture import CaptureReport, capture_bybit
 from exec_backtest.paper_journal import JournalConflictError, PaperJournal, export_excel
-from exec_backtest.paper_replay import PaperReplay, PaperResult, PaperSettings
+from exec_backtest.paper_replay import MARKET_STRATEGIES, PaperReplay, PaperResult, PaperSettings
 
 
 class PilotCheckpointError(ArchiveObserverError):
@@ -137,7 +137,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--strategy", choices=["price_volume", "price_flow"], default="price_flow")
+    parser.add_argument("--strategy", choices=MARKET_STRATEGIES, default="price_flow")
     parser.add_argument("--symbols", nargs="+", default=DEFAULT_SYMBOLS)
     parser.add_argument("--seconds", type=float)
     parser.add_argument("--max-mib", type=int, default=1024)
