@@ -255,6 +255,69 @@ is an independent reference.
   non-overlapping captures before drawing conclusions. A flat run with zero fills
   gives no evidence of an edge.
 
+## Signal and exit research on a completed pilot
+
+From the repository root in PowerShell, use the same local recording as the
+comparison. This is offline and leaves the archive and pilot journal untouched.
+
+```powershell
+Push-Location .\src
+try {
+    ..\.venv\Scripts\python.exe -m exec_backtest.paper_research --directory ..\output\pilot-8h
+} finally {
+    Pop-Location
+}
+```
+
+The command creates a new `output/research-*.json` beside the pilot directory.
+Check `pilot_check` first. The command returns a nonzero status unless the
+reference replay matches the pilot journal. The control checks the input digest,
+settings, final state and fills. No research policy is enabled in the pilot.
+
+### Portfolio comparisons
+
+The three reference portfolios are `baseline`, `selective` and `pause`. The six
+experiments below change only the indicated rules relative to `pause`, which
+waits 60 seconds after becoming flat. They keep the same exposure limits,
+100 ms execution latency, 40 USDT start, 3x leverage and 1% risk budget.
+
+| Experiment | Rule |
+| --- | --- |
+| pause_depth | Require five levels per side and at least 10% signed quantity imbalance in the trade direction, using (bid quantity − ask quantity) / total quantity. |
+| pause_trend | Require at least 5 bp of aligned midprice movement from 150 to 30 seconds before the decision. |
+| pause_both | Require both entry tests. |
+| pause_target | Submit a close when the visible full-size exit would net at least 5 bp. |
+| pause_trail | Arm at 10 bp net and submit a close after a 5 bp decline from the observed high. |
+| pause_both_trail | Combine both entry tests with the trailing exit. |
+
+A basis point (bp) is 0.01% of entry notional. Trend samples are at least one
+second apart and at most two seconds old at each historical boundary. Gaps reset
+the trend and untriggered trailing high. Ordinary exits have priority. Profit
+triggers use visible depth after both fees. The order can fill only on a later
+book, so its profit can disappear. Unfilled or partial profit exits retry on
+subsequent eligible decisions. All thresholds are exploratory.
+
+### Identical entries at different horizons
+
+`entry_studies` tracks actual entry fills of `baseline` and `pause`, independently
+of later portfolio decisions. For each original quantity the first valid book
+at or after 30, 60, 180, 300 and 900 seconds sets a tick-rounded IOC limit.
+The first later book after latency determines the hypothetical fill. Both fees
+are charged. A market gap, a book interruption longer than two seconds, an
+incomplete fill or the end of the archive can leave a horizon unmeasured.
+Check the counts. Missing observations are never counted as zero returns.
+
+Compare `paired_mean_net_bps` across horizons on entries with all five outcomes.
+Also inspect coverage, individual observations, medians and the unpaired means.
+These overlapping hypothetical exits ignore portfolio constraints, funding,
+liquidation and earlier exits. Do not sum them into a portfolio return.
+
+Use `runs` for actual simulated portfolio comparisons. Inspect closed net per
+trade, trade count, drawdown, liquidations, recorded funding and any open risk.
+A missing final mark gives a null end return. Compare against staying flat.
+Choose rules before collecting a new, non-overlapping validation sample and
+keep the same rules on that sample. Reusing the exploratory tape can overfit it.
+
 ## Continuous paper pilot
 
 Use a fresh pilot directory and run the short session from PowerShell.

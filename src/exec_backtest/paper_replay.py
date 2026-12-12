@@ -676,8 +676,10 @@ class PaperReplay:
 class ReplayGroup:
     """Advance market strategies with identical data windows over one stream."""
 
-    def __init__(self, settings: Iterable[PaperSettings]) -> None:
-        self.runs = tuple(PaperReplay(item) for item in settings)
+    def __init__(
+        self, settings: Iterable[PaperSettings], *, run_type: type[PaperReplay] = PaperReplay
+    ) -> None:
+        self.runs = tuple(run_type(item) for item in settings)
         windows = {(r.settings.signal_window_ms, r.settings.max_quote_age_ms) for r in self.runs}
         if len(windows) != 1 or any(r.momentum is None for r in self.runs):
             raise ValueError("Group requires market strategies with identical data windows")
